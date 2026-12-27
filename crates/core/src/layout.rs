@@ -76,13 +76,22 @@ pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
     i
 }
 
+/// Edges of a rectangle on the screens: `(left, top, right, bottom)`.
+pub type Bounds = (i32, i32, i32, i32);
+
+/// A window for [`smart_away`]: whether it is minimized, and where it stands.
+pub type WindowBounds = (bool, Bounds);
+
+/// A monitor for [`smart_away`]: its id, and where it stands.
+pub type MonitorBounds = (isize, Bounds);
+
 /// Which screens the bar steps aside on while it hides smartly: those with a window on them.
-/// Windows are `(minimized, (left, top, right, bottom))` and monitors `(id, (left, top, right,
-/// bottom))`, all in the same coordinates. A window counts for a screen when the two overlap by
-/// at least 16 pixels in both directions, so a sliver over the edge or a maximized window's
-/// overhang does not take the neighbouring screen's bar away. A window standing on two screens
-/// counts for both. The ids come back in the order the monitors were given, each once.
-pub fn smart_away(windows: &[(bool, (i32, i32, i32, i32))], monitors: &[(isize, (i32, i32, i32, i32))]) -> Vec<isize> {
+/// Windows and monitors are all in the same coordinates. A window counts for a screen when the
+/// two overlap by at least 16 pixels in both directions, so a sliver over the edge or a
+/// maximized window's overhang does not take the neighbouring screen's bar away. A window
+/// standing on two screens counts for both. The ids come back in the order the monitors were
+/// given, each once.
+pub fn smart_away(windows: &[WindowBounds], monitors: &[MonitorBounds]) -> Vec<isize> {
     let mut out: Vec<isize> = vec![];
     for &(id, m) in monitors {
         let on_it = windows.iter().any(|&(minimized, w)| {

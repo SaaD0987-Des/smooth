@@ -1472,7 +1472,7 @@ impl App {
                 Hide::Smart => {
                     // Any window standing on this screen sends its bar away. The frame is
                     // asked per screen, so a maximised window counts only where it is.
-                    let windows: Vec<(bool, (i32, i32, i32, i32))> = self.st.wins.iter().map(|w| (w.minimized, wins::frame_on(w.hwnd, s.m.id).unwrap_or((0, 0, 0, 0)))).collect();
+                    let windows: Vec<smooth_core::layout::WindowBounds> = self.st.wins.iter().map(|w| (w.minimized, wins::frame_on(w.hwnd, s.m.id).unwrap_or((0, 0, 0, 0)))).collect();
                     let monitors = [(s.m.id, (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h))];
                     self.reached.extend(smooth_core::layout::smart_away(&windows, &monitors));
                 }
