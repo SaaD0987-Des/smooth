@@ -66,7 +66,6 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
-    Bar,
     /// One island of the bar: remove it, or open its settings.
     Widget(Island),
     Power,

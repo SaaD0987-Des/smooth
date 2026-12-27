@@ -88,22 +88,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
-        Menu::Bar => {
-            let mut v = vec![];
-            if st.update.newer().is_some() {
-                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
-            }
-            v.extend([
-                i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
-                i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Widgets))),
-                None,
-                i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
-                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
-                None,
-                i(g::CLOSE, tr("Quit"), Act::Quit),
-            ]);
-            v
-        }
         Menu::Widget(island) => {
             use smooth_core::config::Island;
             // The last island standing cannot be taken away.
@@ -119,13 +103,21 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 Island::Github | Island::Status => Page::Feeds,
                 _ => Page::Widgets,
             };
-            vec![
+            let mut v = vec![];
+            if st.update.newer().is_some() {
+                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
+            }
+            v.extend([
                 remove,
                 i(g::APPS, tr("Widget settings"), Act::Open(What::Settings(page))),
                 None,
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
+                i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
+                None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
-            ]
+            ]);
+            v
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();

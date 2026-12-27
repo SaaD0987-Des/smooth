@@ -11,10 +11,6 @@ use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
 
-/// The starting heights and app slot; the settings move them (see `Bar::island_height`).
-pub const H: f32 = 40.0;
-pub const PILL_H: f32 = 46.0;
-pub const SLOT: f32 = 42.0;
 /// One app button without its spacing: the icon stands in the middle of this.
 const APP_BOX: f32 = 34.0;
 /// How wide one app button is, spacing included.
