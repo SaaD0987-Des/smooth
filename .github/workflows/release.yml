@@ -65,4 +65,4 @@ jobs:
         with:
           subject-path: out/smooth.exe
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --verify-tag --latest --title "Smooth ${TAG#v}" --notes-file out/notes.md
+      - run: gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --verify-tag --latest --title "Smooth ${TAG#v}" --notes-file out/notes.md || gh release upload "$TAG" out/smooth.exe out/SHA256SUMS.txt --clobber
