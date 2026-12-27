@@ -93,21 +93,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 13] = [
-        Page::General,
-        Page::Look,
-        Page::Bar,
-        Page::Widgets,
-        Page::Taskbar,
-        Page::Home,
-        Page::Search,
-        Page::Alerts,
-        Page::Keys,
-        Page::Ai,
-        Page::Feeds,
-        Page::Privacy,
-        Page::About,
-    ];
+    pub const ALL: [Page; 13] =
+        [Page::General, Page::Look, Page::Bar, Page::Widgets, Page::Taskbar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -666,7 +653,8 @@ impl State {
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        self.cfg.bar.badges && (t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits()))
+        self.cfg.bar.badges
+            && (t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits()))
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {

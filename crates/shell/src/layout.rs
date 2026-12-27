@@ -23,11 +23,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(order.len() / 2);
     // Switched-off islands keep their place in the order, but take no room here.
-    let mut items: Vec<_> = order
-        .iter()
-        .filter(|i| st.cfg.bar.shown(**i))
-        .map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } })
-        .collect();
+    let mut items: Vec<_> = order.iter().filter(|i| st.cfg.bar.shown(**i)).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0 || held == Some(i.kind));
     // The apps take what the others leave.
@@ -45,11 +41,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         // apps and the status (the priority islands) go last, and the apps never.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
         let give_way = |priority: bool| {
-            items
-                .iter()
-                .filter(|i| i.kind.priority() == priority && i.kind != Island::Apps && held != Some(i.kind) && grown.is_none_or(|g| g.0 != i.kind))
-                .max_by_key(|i| far(i))
-                .map(|i| i.kind)
+            items.iter().filter(|i| i.kind.priority() == priority && i.kind != Island::Apps && held != Some(i.kind) && grown.is_none_or(|g| g.0 != i.kind)).max_by_key(|i| far(i)).map(|i| i.kind)
         };
         let Some(out) = give_way(false).or_else(|| give_way(true)) else { break };
         items.retain(|i| i.kind != out);
@@ -67,22 +59,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
         let give_way = |priority: bool| {
-            items
-                .iter()
-                .filter(|i| i.kind.priority() == priority && i.kind != Island::Apps && held != Some(i.kind) && grown.is_none_or(|g| g.0 != i.kind))
-                .max_by_key(|i| far(i))
-                .map(|i| i.kind)
+            items.iter().filter(|i| i.kind.priority() == priority && i.kind != Island::Apps && held != Some(i.kind) && grown.is_none_or(|g| g.0 != i.kind)).max_by_key(|i| far(i)).map(|i| i.kind)
         };
         let Some(out) = give_way(false).or_else(|| give_way(true)) else { break };
         items.retain(|i| i.kind != out);
     }
     // As the last enabled island, the button for the desktop goes to the corner, where Windows
     // has its own. While it is being dragged it stays in the row, in its empty place.
-    let corner = if held == Some(Island::ShowDesktop) {
-        None
-    } else {
-        items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w })
-    };
+    let corner = if held == Some(Island::ShowDesktop) { None } else { items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w }) };
     let align = |placed: &mut Vec<Placed<Island>>| {
         let (Some(first), Some(last)) = (placed.first().copied(), placed.last().copied()) else { return };
         let dx = match st.cfg.bar.alignment {

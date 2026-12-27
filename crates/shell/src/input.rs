@@ -987,13 +987,11 @@ impl App {
             .iter()
             .find(|s| s.m.id == monitor)
             .and_then(|s| {
-                s.island(Island::Pill)
-                    .or_else(|| self.st.cfg.bar.order.iter().filter(|i| self.st.cfg.bar.shown(**i)).find_map(|i| s.island(*i)))
-                    .or_else(|| {
-                        let pill = self.st.cfg.bar.pill_height();
-                        let y = if self.st.cfg.bar.edge == smooth_core::config::Edge::Bottom { s.ctx.h - crate::layout::MARGIN - pill } else { crate::layout::MARGIN };
-                        Some(rect(s.ctx.w / 2.0 - 40.0, y, 80.0, pill))
-                    })
+                s.island(Island::Pill).or_else(|| self.st.cfg.bar.order.iter().filter(|i| self.st.cfg.bar.shown(**i)).find_map(|i| s.island(*i))).or_else(|| {
+                    let pill = self.st.cfg.bar.pill_height();
+                    let y = if self.st.cfg.bar.edge == smooth_core::config::Edge::Bottom { s.ctx.h - crate::layout::MARGIN - pill } else { crate::layout::MARGIN };
+                    Some(rect(s.ctx.w / 2.0 - 40.0, y, 80.0, pill))
+                })
             })
             .unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }

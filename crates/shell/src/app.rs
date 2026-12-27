@@ -1472,8 +1472,7 @@ impl App {
                 Hide::Smart => {
                     // Any window standing on this screen sends its bar away. The frame is
                     // asked per screen, so a maximised window counts only where it is.
-                    let windows: Vec<(bool, (i32, i32, i32, i32))> =
-                        self.st.wins.iter().map(|w| (w.minimized, wins::frame_on(w.hwnd, s.m.id).unwrap_or((0, 0, 0, 0)))).collect();
+                    let windows: Vec<(bool, (i32, i32, i32, i32))> = self.st.wins.iter().map(|w| (w.minimized, wins::frame_on(w.hwnd, s.m.id).unwrap_or((0, 0, 0, 0)))).collect();
                     let monitors = [(s.m.id, (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h))];
                     self.reached.extend(smooth_core::layout::smart_away(&windows, &monitors));
                 }
@@ -1667,14 +1666,11 @@ impl App {
             // else the middle of the bar's edge — never the corner of the screen. A
             // switched-off island has no surface, so it falls through by itself.
             let anchor = |s: &Overlay| {
-                s.island(island)
-                    .or_else(|| s.island(Island::Pill))
-                    .or_else(|| self.st.cfg.bar.order.iter().filter(|i| self.st.cfg.bar.shown(**i)).find_map(|i| s.island(*i)))
-                    .unwrap_or_else(|| {
-                        let pill = self.st.cfg.bar.pill_height();
-                        let y = if self.st.cfg.bar.edge == Edge::Bottom { s.ctx.h - crate::layout::MARGIN - pill } else { crate::layout::MARGIN };
-                        rect(s.ctx.w / 2.0 - 40.0, y, 80.0, pill)
-                    })
+                s.island(island).or_else(|| s.island(Island::Pill)).or_else(|| self.st.cfg.bar.order.iter().filter(|i| self.st.cfg.bar.shown(**i)).find_map(|i| s.island(*i))).unwrap_or_else(|| {
+                    let pill = self.st.cfg.bar.pill_height();
+                    let y = if self.st.cfg.bar.edge == Edge::Bottom { s.ctx.h - crate::layout::MARGIN - pill } else { crate::layout::MARGIN };
+                    rect(s.ctx.w / 2.0 - 40.0, y, 80.0, pill)
+                })
             };
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
                 return Some(anchor(s));

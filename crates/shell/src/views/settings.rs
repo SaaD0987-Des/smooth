@@ -257,11 +257,7 @@ fn place_pick(l: &mut List, cfg: &Config) {
 }
 
 fn alignment_pick(l: &mut List, cfg: &Config) {
-    l.pick(
-        tr("Alignment"),
-        "",
-        picks!(cfg.bar.alignment, bar.alignment; tr("Left") => Alignment::Left, tr("Center") => Alignment::Center, tr("Right") => Alignment::Right),
-    );
+    l.pick(tr("Alignment"), "", picks!(cfg.bar.alignment, bar.alignment; tr("Left") => Alignment::Left, tr("Center") => Alignment::Center, tr("Right") => Alignment::Right));
 }
 
 fn hide_pick(l: &mut List, cfg: &Config) {
@@ -280,21 +276,13 @@ fn hide_pick(l: &mut List, cfg: &Config) {
 
 fn corner_rows(l: &mut List, cfg: &Config) {
     l.slider_row(tr("Corner radius"), "", cfg.bar.corner_radius, cfg.bar.corner_radius / 23.0, Slide::CornerRadius);
-    l.pick(
-        tr("Presets"),
-        "",
-        picks!(cfg.bar.corner_radius, bar.corner_radius; tr("Square") => 0.0, tr("Soft") => 10.0, tr("Round") => 16.0, tr("Full pill") => 23.0),
-    );
+    l.pick(tr("Presets"), "", picks!(cfg.bar.corner_radius, bar.corner_radius; tr("Square") => 0.0, tr("Soft") => 10.0, tr("Round") => 16.0, tr("Full pill") => 23.0));
 }
 
 fn app_names_pick(l: &mut List, cfg: &Config) {
     let now = cfg.bar.names();
     let items = [(tr("Hover"), AppNames::Hover), (tr("Always"), AppNames::Always), (tr("Never"), AppNames::Never)];
-    l.choose(
-        tr("App names"),
-        "",
-        &items.into_iter().map(|(n, v)| (n.to_string(), now == v, Act::Set(Rc::new(move |c: &mut Config| c.bar.app_names = Some(v))))).collect::<Vec<_>>(),
-    );
+    l.choose(tr("App names"), "", &items.into_iter().map(|(n, v)| (n.to_string(), now == v, Act::Set(Rc::new(move |c: &mut Config| c.bar.app_names = Some(v))))).collect::<Vec<_>>());
 }
 
 fn rows(l: &mut List, p: Page) {
@@ -392,13 +380,7 @@ fn rows(l: &mut List, p: Page) {
             place_pick(l, cfg);
             alignment_pick(l, cfg);
             l.slider_row(tr("Bar height"), "", cfg.bar.height, (cfg.bar.height - 32.0) / 32.0, Slide::BarHeight);
-            l.slider_row(
-                tr("Gap above / below apps"),
-                tr("Space between the apps and the top and bottom of the bar"),
-                cfg.bar.inner_gap,
-                cfg.bar.inner_gap / 16.0,
-                Slide::InnerGap,
-            );
+            l.slider_row(tr("Gap above / below apps"), tr("Space between the apps and the top and bottom of the bar"), cfg.bar.inner_gap, cfg.bar.inner_gap / 16.0, Slide::InnerGap);
             let size = cfg.bar.icon_size;
             l.slider_row(tr("App icon size"), "", size, (size - Bar::ICON_SIZE_MIN) / (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN), Slide::IconSize);
             l.slider_row(tr("Icon spacing"), "", cfg.bar.icon_spacing, cfg.bar.icon_spacing / 20.0, Slide::IconSpacing);
@@ -412,12 +394,7 @@ fn rows(l: &mut List, p: Page) {
                 Act::Set(Rc::new(move |c: &mut Config| c.bar.hide = if smart { Hide::Never } else { Hide::Smart })),
             );
             hide_pick(l, cfg);
-            l.toggle(
-                tr("Keep space for the bar"),
-                tr("Maximised windows end above it; works while the bar never hides"),
-                cfg.bar.reserve_space,
-                |c| c.bar.reserve_space ^= true,
-            );
+            l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it; works while the bar never hides"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
@@ -436,11 +413,7 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             let desktop_on = cfg.bar.shown(Island::ShowDesktop);
             let last = cfg.bar.order.iter().filter(|i| cfg.bar.shown(**i)).count() <= 1;
-            let desktop_act = if desktop_on && last {
-                Act::None
-            } else {
-                Act::Set(Rc::new(move |c: &mut Config| c.bar.set_shown(Island::ShowDesktop, !desktop_on)))
-            };
+            let desktop_act = if desktop_on && last { Act::None } else { Act::Set(Rc::new(move |c: &mut Config| c.bar.set_shown(Island::ShowDesktop, !desktop_on))) };
             l.switch(tr("Show desktop"), "", desktop_on, desktop_act);
             l.section(tr("Multi-monitor"));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -468,12 +441,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
             l.section(tr("Reset"));
-            l.button(
-                tr("Reset all taskbar settings"),
-                tr("Pins, widget order and your other settings stay"),
-                tr("Reset"),
-                Act::Set(Rc::new(|c: &mut Config| c.reset_taskbar_settings())),
-            );
+            l.button(tr("Reset all taskbar settings"), tr("Pins, widget order and your other settings stay"), tr("Reset"), Act::Set(Rc::new(|c: &mut Config| c.reset_taskbar_settings())));
         }
         Page::Home => {
             l.section(tr("What the pill opens"));

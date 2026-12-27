@@ -285,7 +285,11 @@ fn clock_text(st: &State) -> String {
 /// The widest the clock gets, so the island does not twitch with every second.
 fn clock_like(st: &State) -> String {
     if st.cfg.bar.clock_seconds {
-        if st.h24() { "20:00:00".into() } else { "12:00:00 PM".into() }
+        if st.h24() {
+            "20:00:00".into()
+        } else {
+            "12:00:00 PM".into()
+        }
     } else {
         st.clock(20 * 60)
     }
@@ -511,11 +515,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     for t in &tasks[..n] {
         let name = st.app_name(&t.id);
         // With names always on, the button grows by the name; the spacing stays after it.
-        let name_w = if st.cfg.bar.names() == AppNames::Always {
-            (f.sh.measure(&name, 12.5, 400, None).0.ceil() + 2.0).min(96.0)
-        } else {
-            0.0
-        };
+        let name_w = if st.cfg.bar.names() == AppNames::Always { (f.sh.measure(&name, 12.5, 400, None).0.ceil() + 2.0).min(96.0) } else { 0.0 };
         f.add(APP_BOX + name_w + st.cfg.bar.icon_spacing, |ui, r| {
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);

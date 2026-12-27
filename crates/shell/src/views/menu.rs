@@ -210,7 +210,18 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         };
         let place = q.cut_left(16.0);
         if i.glyph != NONE {
-            ui.p.icon(i.glyph, place, 14.0, if i.off { c.faint } else if i.bad { c.bad } else { c.dim });
+            ui.p.icon(
+                i.glyph,
+                place,
+                14.0,
+                if i.off {
+                    c.faint
+                } else if i.bad {
+                    c.bad
+                } else {
+                    c.dim
+                },
+            );
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);

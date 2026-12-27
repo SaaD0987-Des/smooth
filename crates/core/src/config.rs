@@ -625,22 +625,10 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
-        self.bar.corner_radius = if self.bar.corner_radius.is_finite() {
-            self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round()
-        } else {
-            Bar::CORNER_RADIUS_DEFAULT
-        };
+        self.bar.corner_radius = if self.bar.corner_radius.is_finite() { self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round() } else { Bar::CORNER_RADIUS_DEFAULT };
         self.bar.height = if self.bar.height.is_finite() { self.bar.height.clamp(Bar::HEIGHT_MIN, Bar::HEIGHT_MAX).round() } else { Bar::HEIGHT_DEFAULT };
-        self.bar.inner_gap = if self.bar.inner_gap.is_finite() {
-            self.bar.inner_gap.clamp(Bar::INNER_GAP_MIN, Bar::INNER_GAP_MAX).round()
-        } else {
-            Bar::INNER_GAP_DEFAULT
-        };
-        self.bar.icon_spacing = if self.bar.icon_spacing.is_finite() {
-            self.bar.icon_spacing.clamp(Bar::ICON_SPACING_MIN, Bar::ICON_SPACING_MAX).round()
-        } else {
-            Bar::ICON_SPACING_DEFAULT
-        };
+        self.bar.inner_gap = if self.bar.inner_gap.is_finite() { self.bar.inner_gap.clamp(Bar::INNER_GAP_MIN, Bar::INNER_GAP_MAX).round() } else { Bar::INNER_GAP_DEFAULT };
+        self.bar.icon_spacing = if self.bar.icon_spacing.is_finite() { self.bar.icon_spacing.clamp(Bar::ICON_SPACING_MIN, Bar::ICON_SPACING_MAX).round() } else { Bar::ICON_SPACING_DEFAULT };
         self.bar.labels = self.bar.names() != AppNames::Never;
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -775,10 +763,7 @@ mod tests {
         let c = Config::default();
         assert_eq!(c.bar.hide, Hide::Smart);
         assert_eq!(c.bar.order, Bar::DEFAULT_ORDER);
-        assert_eq!(
-            c.bar.disabled,
-            [Island::Network, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray, Island::ShowDesktop]
-        );
+        assert_eq!(c.bar.disabled, [Island::Network, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray, Island::ShowDesktop]);
         assert_eq!(c.bar.order_version, Some(1));
         assert_eq!((c.bar.corner_radius, c.bar.height, c.bar.inner_gap, c.bar.icon_spacing), (20.0, 40.0, 7.0, 8.0));
         assert_eq!((c.bar.alignment, c.bar.app_names, c.bar.names(), c.bar.labels), (Alignment::Center, None, AppNames::Hover, true));
@@ -801,20 +786,7 @@ mod tests {
         for i in Bar::DEFAULT_ORDER {
             assert_eq!(c.bar.shown(i), [Island::Cpu, Island::Status, Island::Pill, Island::Apps].contains(&i), "{i:?}");
         }
-        assert_eq!(
-            c.bar.disabled,
-            [
-                Island::Disk,
-                Island::Memory,
-                Island::Ai,
-                Island::Network,
-                Island::Github,
-                Island::ScreenTime,
-                Island::Wallpaper,
-                Island::Tray,
-                Island::ShowDesktop
-            ]
-        );
+        assert_eq!(c.bar.disabled, [Island::Disk, Island::Memory, Island::Ai, Island::Network, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray, Island::ShowDesktop]);
         // Names were off and stay off, now said the new way as well.
         assert_eq!((c.bar.app_names, c.bar.names(), c.bar.labels), (Some(AppNames::Never), AppNames::Never, false));
         // Written back and read again, nothing moves: the bringing-over does not run twice.
