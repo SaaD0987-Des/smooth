@@ -76,6 +76,30 @@ pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
     i
 }
 
+/// Which screens the bar steps aside on while it hides smartly: those with a window on them.
+/// Windows are `(minimized, (left, top, right, bottom))` and monitors `(id, (left, top, right,
+/// bottom))`, all in the same coordinates. A window counts for a screen when the two overlap by
+/// at least 16 pixels in both directions, so a sliver over the edge or a maximized window's
+/// overhang does not take the neighbouring screen's bar away. A window standing on two screens
+/// counts for both. The ids come back in the order the monitors were given, each once.
+pub fn smart_away(windows: &[(bool, (i32, i32, i32, i32))], monitors: &[(isize, (i32, i32, i32, i32))]) -> Vec<isize> {
+    let mut out: Vec<isize> = vec![];
+    for &(id, m) in monitors {
+        let on_it = windows.iter().any(|&(minimized, w)| {
+            if minimized {
+                return false;
+            }
+            let across = (w.2.min(m.2) as i64 - w.0.max(m.0) as i64) >= 16;
+            let down = (w.3.min(m.3) as i64 - w.1.max(m.1) as i64) >= 16;
+            across && down
+        });
+        if on_it && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
 pub fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     if from != to && from < v.len() && to < v.len() {
         let x = v.remove(from);
@@ -172,6 +196,24 @@ mod tests {
         let mut v = vec![1, 2, 3, 4];
         move_item(&mut v, 0, 2);
         assert_eq!(v, [2, 3, 1, 4]);
+    }
+    #[test]
+    fn smart_hiding_steps_aside_only_where_a_window_stands() {
+        // Two screens side by side; windows are (minimized, (left, top, right, bottom)).
+        let screens = [(1, (0, 0, 1920, 1080)), (2, (1920, 0, 3840, 1080))];
+        let on_main = (false, (100, 100, 900, 700));
+        let on_second = (false, (2000, 100, 2800, 700));
+        assert_eq!(smart_away(&[], &screens), Vec::<isize>::new());
+        assert_eq!(smart_away(&[on_main], &screens), [1], "main only");
+        assert_eq!(smart_away(&[on_second], &screens), [2], "second only");
+        assert_eq!(smart_away(&[on_main, on_second], &screens), [1, 2], "both");
+        assert_eq!(smart_away(&[(false, (1800, 100, 2100, 700))], &screens), [1, 2], "one window spanning both");
+        assert_eq!(smart_away(&[(true, on_main.1), (true, on_second.1)], &screens), Vec::<isize>::new(), "minimized windows count nowhere");
+        // A sliver of 15 pixels over the edge is not standing on that screen; 16 is.
+        assert_eq!(smart_away(&[(false, (1905, 100, 2500, 700))], &screens), [2], "sliver on the main screen");
+        assert_eq!(smart_away(&[(false, (1904, 100, 2500, 700))], &screens), [1, 2], "exactly 16 pixels across");
+        assert_eq!(smart_away(&[(false, (100, 1065, 900, 1200))], &screens), Vec::<isize>::new(), "sliver from below");
+        assert_eq!(smart_away(&[(false, (100, 1064, 900, 1200))], &screens), [1], "exactly 16 pixels down");
     }
     #[test]
     fn input_bounds_tightly_wraps_active_regions() {

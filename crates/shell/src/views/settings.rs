@@ -22,6 +22,8 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Widgets => (g::WINDOW, tr("Widgets")),
+        Page::Taskbar => (g::SCREEN, tr("Taskbar")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -169,6 +171,43 @@ impl List<'_, '_, '_> {
             self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), 12.5, self.ui.c.dim);
         }
     }
+    /// A slider with its value in px beside it, like the app icon size.
+    fn slider_row(&mut self, title: &str, sub: &str, px: f32, frac: f32, slide: Slide) {
+        if let Some(q) = self.row(title, sub, 250.0) {
+            let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+            self.ui.slider(slider, frac, None, title, slide);
+            let color = self.ui.c.text;
+            self.ui.right(&format!("{} px", px.round() as i32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+        }
+    }
+    /// One widget: drag by the grip on the left, switch it on or off on the right.
+    fn widget_row(&mut self, i: Island, on: bool, last: bool) {
+        let title = island_name(i);
+        let sub = if on && last { tr("At least one widget stays on the bar") } else { island_sub(i) };
+        let r = self.a.cut_top(62.0).inset(0.0, 3.0);
+        if self.dry {
+            return;
+        }
+        let c = self.ui.c;
+        self.ui.p.fill(r, ROW_RADIUS, c.card);
+        if self.ui.st.widget_drag == Some(i) {
+            self.ui.p.fill(r, ROW_RADIUS, c.accent.alpha(0.18));
+        }
+        // The grip: six dots in the 44 px handle.
+        for dx in [-4.0, 4.0] {
+            for dy in [-8.0, 0.0, 8.0] {
+                self.ui.p.circle(r.x + 22.0 + dx, r.cy() + dy, 1.8, c.dim);
+            }
+        }
+        let q = rect(r.x + 44.0, r.y, r.w - 44.0 - 44.0 - ROW_PAD - 14.0, r.h);
+        self.ui.text(title, rect(q.x, q.y + 9.0, q.w, 20.0), 13.5, 400, c.text);
+        self.ui.text(sub, rect(q.x, q.y + 29.0, q.w, 18.0), 12.0, 400, c.faint);
+        let act = if on && last { Act::None } else { Act::Set(Rc::new(move |c: &mut Config| c.bar.set_shown(i, !on))) };
+        self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
+        // Added after the toggle, so the handle wins the left 44 px.
+        let handle = rect(r.x, r.y, 44.0, r.h);
+        self.ui.spot(handle, title, ROW_RADIUS, Act::None).drag_island = Some(i);
+    }
 }
 
 macro_rules! picks {
@@ -179,13 +218,13 @@ macro_rules! picks {
 
 pub fn island_name(i: Island) -> &'static str {
     match i {
-        Island::Status => tr("Clock and status"),
+        Island::Status => tr("Clock, weather and status"),
         Island::Tray => tr("Tray icons"),
-        Island::Pill => tr("Pill"),
-        Island::Apps => tr("Apps"),
+        Island::Pill => tr("Greeting pill"),
+        Island::Apps => tr("Start + pinned / open apps"),
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
-        Island::Disk => tr("Disks"),
+        Island::Disk => tr("Disks / storage"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
@@ -193,6 +232,69 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
     }
+}
+
+fn island_sub(i: Island) -> &'static str {
+    match i {
+        Island::Apps => tr("Start, pinned apps and open windows"),
+        Island::Pill => tr("Greeting, music and notifications"),
+        Island::Disk => tr("Free space and disk activity"),
+        Island::Memory => tr("How much memory is in use"),
+        Island::Cpu => tr("How busy the processor is"),
+        Island::Status => tr("Time and the quick settings"),
+        Island::Ai => tr("Usage limits of your AI accounts"),
+        Island::Network => tr("Connection and speed"),
+        Island::Github => tr("Your public contributions"),
+        Island::ScreenTime => tr("Time spent in each app"),
+        Island::Wallpaper => tr("Change the wallpaper"),
+        Island::Tray => tr("Only while pinned tray icons are running"),
+        Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
+    }
+}
+
+fn place_pick(l: &mut List, cfg: &Config) {
+    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+}
+
+fn alignment_pick(l: &mut List, cfg: &Config) {
+    l.pick(
+        tr("Alignment"),
+        "",
+        picks!(cfg.bar.alignment, bar.alignment; tr("Left") => Alignment::Left, tr("Center") => Alignment::Center, tr("Right") => Alignment::Right),
+    );
+}
+
+fn hide_pick(l: &mut List, cfg: &Config) {
+    l.pick(
+        tr("Hide by itself"),
+        tr("Touch the screen edge to bring it back"),
+        picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("Smart") => Hide::Smart, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
+    );
+    match cfg.bar.hide {
+        Hide::Smart => l.note(tr("The bar hides on a screen while an app is open there, and comes back when they are closed or minimised. Maximised apps use the whole screen.")),
+        Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
+        Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+        Hide::Never => {}
+    }
+}
+
+fn corner_rows(l: &mut List, cfg: &Config) {
+    l.slider_row(tr("Corner radius"), "", cfg.bar.corner_radius, cfg.bar.corner_radius / 23.0, Slide::CornerRadius);
+    l.pick(
+        tr("Presets"),
+        "",
+        picks!(cfg.bar.corner_radius, bar.corner_radius; tr("Square") => 0.0, tr("Soft") => 10.0, tr("Round") => 16.0, tr("Full pill") => 23.0),
+    );
+}
+
+fn app_names_pick(l: &mut List, cfg: &Config) {
+    let now = cfg.bar.names();
+    let items = [(tr("Hover"), AppNames::Hover), (tr("Always"), AppNames::Always), (tr("Never"), AppNames::Never)];
+    l.choose(
+        tr("App names"),
+        "",
+        &items.into_iter().map(|(n, v)| (n.to_string(), now == v, Act::Set(Rc::new(move |c: &mut Config| c.bar.app_names = Some(v))))).collect::<Vec<_>>(),
+    );
 }
 
 fn rows(l: &mut List, p: Page) {
@@ -239,7 +341,8 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            place_pick(l, cfg);
+            alignment_pick(l, cfg);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -249,42 +352,128 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
-            l.pick(
-                tr("Hide by itself"),
-                tr("Touch the screen edge to bring it back"),
-                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
-            );
-            match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
-                Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
-                Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+            hide_pick(l, cfg);
+            if cfg.bar.hide == Hide::Never {
+                l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
             }
-            l.section(tr("Islands"));
+            l.section(tr("Appearance"));
+            corner_rows(l, cfg);
+            l.button(tr("Reset corner radius"), "", tr("Reset"), Act::Set(Rc::new(|c: &mut Config| c.bar.corner_radius = 20.0)));
+            l.section(tr("Widgets"));
             l.note(tr("Drag islands along the bar to arrange them."));
+            l.button(tr("Widgets"), tr("Choose which widgets show, and their order"), tr("Open"), Act::Open(What::Settings(Page::Widgets)));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
-                let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
-            }
-            if cfg.bar.order.contains(&Island::Disk) {
+            if cfg.bar.shown(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
-            if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
-                let size = cfg.bar.icon_size;
-                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
-                let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
-                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
-                let color = l.ui.c.text;
-                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
-            }
+            let size = cfg.bar.icon_size;
+            l.slider_row(tr("App icon size"), "", size, (size - Bar::ICON_SIZE_MIN) / (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN), Slide::IconSize);
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
-            l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+            app_names_pick(l, cfg);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
             }
+        }
+        Page::Widgets => {
+            l.section(tr("On the bar"));
+            l.note(tr("Drag to reorder. This order is the bar order, on both screens."));
+            let enabled = cfg.bar.order.iter().filter(|i| cfg.bar.shown(**i)).count();
+            for i in cfg.bar.order.iter().copied() {
+                l.widget_row(i, cfg.bar.shown(i), enabled <= 1);
+            }
+            l.button(tr("Reset widget order"), "", tr("Reset"), Act::Set(Rc::new(|c: &mut Config| c.bar.reset_order())));
+            l.note(tr("Removed widgets keep their place and come back where they were."));
+        }
+        Page::Taskbar => {
+            l.section(tr("Position and size"));
+            place_pick(l, cfg);
+            alignment_pick(l, cfg);
+            l.slider_row(tr("Bar height"), "", cfg.bar.height, (cfg.bar.height - 32.0) / 32.0, Slide::BarHeight);
+            l.slider_row(
+                tr("Gap above / below apps"),
+                tr("Space between the apps and the top and bottom of the bar"),
+                cfg.bar.inner_gap,
+                cfg.bar.inner_gap / 16.0,
+                Slide::InnerGap,
+            );
+            let size = cfg.bar.icon_size;
+            l.slider_row(tr("App icon size"), "", size, (size - Bar::ICON_SIZE_MIN) / (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN), Slide::IconSize);
+            l.slider_row(tr("Icon spacing"), "", cfg.bar.icon_spacing, cfg.bar.icon_spacing / 20.0, Slide::IconSpacing);
+            corner_rows(l, cfg);
+            l.section(tr("Behaviour"));
+            let smart = cfg.bar.hide == Hide::Smart;
+            l.switch(
+                tr("Smart auto-hide"),
+                tr("The bar hides on a screen while an app is open there"),
+                smart,
+                Act::Set(Rc::new(move |c: &mut Config| c.bar.hide = if smart { Hide::Never } else { Hide::Smart })),
+            );
+            hide_pick(l, cfg);
+            l.toggle(
+                tr("Keep space for the bar"),
+                tr("Maximised windows end above it; works while the bar never hides"),
+                cfg.bar.reserve_space,
+                |c| c.bar.reserve_space ^= true,
+            );
+            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
+            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
+            l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+            l.section(tr("Apps"));
+            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+            app_names_pick(l, cfg);
+            l.toggle(tr("Badges and attention glow"), "", cfg.bar.badges, |c| c.bar.badges ^= true);
+            l.toggle(tr("Window previews on hover"), "", cfg.bar.previews, |c| c.bar.previews ^= true);
+            l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
+            l.section(tr("Clock and tray"));
+            l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
+            l.toggle(tr("Show seconds"), "", cfg.bar.clock_seconds, |c| c.bar.clock_seconds ^= true);
+            l.toggle(tr("Show date"), "", cfg.bar.show_date, |c| c.bar.show_date ^= true);
+            l.toggle(tr("Show weather"), "", cfg.bar.show_weather, |c| c.bar.show_weather ^= true);
+            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            let desktop_on = cfg.bar.shown(Island::ShowDesktop);
+            let last = cfg.bar.order.iter().filter(|i| cfg.bar.shown(**i)).count() <= 1;
+            let desktop_act = if desktop_on && last {
+                Act::None
+            } else {
+                Act::Set(Rc::new(move |c: &mut Config| c.bar.set_shown(Island::ShowDesktop, !desktop_on)))
+            };
+            l.switch(tr("Show desktop"), "", desktop_on, desktop_act);
+            l.section(tr("Multi-monitor"));
+            l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+            if cfg.bar.all_screens {
+                l.pick(
+                    tr("Open apps"),
+                    tr("On the bar of each screen"),
+                    picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
+                );
+            }
+            l.section(tr("Appearance"));
+            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+            l.pick(
+                tr("Background"),
+                tr("Live blurs what is behind; wallpaper costs less"),
+                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
+            );
+            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
+                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+            }
+            accent(l);
+            l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            l.section(tr("Motion"));
+            l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
+            l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+            l.section(tr("Reset"));
+            l.button(
+                tr("Reset all taskbar settings"),
+                tr("Pins, widget order and your other settings stay"),
+                tr("Reset"),
+                Act::Set(Rc::new(|c: &mut Config| c.reset_taskbar_settings())),
+            );
         }
         Page::Home => {
             l.section(tr("What the pill opens"));
@@ -423,8 +612,10 @@ fn rows(l: &mut List, p: Page) {
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
-            let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
+            let on = cfg.bar.shown(Island::Ai);
+            let last = cfg.bar.order.iter().filter(|i| cfg.bar.shown(**i)).count() <= 1;
+            let act = if on && last { Act::None } else { Act::Set(Rc::new(move |c: &mut Config| c.bar.set_shown(Island::Ai, !on))) };
+            l.switch(tr("Show this island"), "", on, act);
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
@@ -475,9 +666,9 @@ fn rows(l: &mut List, p: Page) {
                 (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
                 (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
                 (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
-                (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+                (Stage::Failed(e), _) => l.button(&title, e, tr("Check for updates"), Act::LookForUpdate),
+                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Check for updates"), Act::LookForUpdate),
+                (Stage::Rest, None) => l.button(&title, "", tr("Check for updates"), Act::LookForUpdate),
             }
             l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));

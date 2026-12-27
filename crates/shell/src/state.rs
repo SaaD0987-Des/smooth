@@ -42,6 +42,8 @@ pub enum What {
     /// One of them, taken from there by the pointer.
     Carried(isize),
     Menu(Menu),
+    /// A widget was just removed; this offers to bring it back.
+    Undo(Island),
     Tip(String),
     Settings(Page),
     Welcome(u8),
@@ -65,6 +67,8 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    /// One island of the bar: remove it, or open its settings.
+    Widget(Island),
     Power,
     /// The languages to choose from.
     Language,
@@ -78,6 +82,8 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Widgets,
+    Taskbar,
     Home,
     Search,
     Alerts,
@@ -88,7 +94,21 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] = [
+        Page::General,
+        Page::Look,
+        Page::Bar,
+        Page::Widgets,
+        Page::Taskbar,
+        Page::Home,
+        Page::Search,
+        Page::Alerts,
+        Page::Keys,
+        Page::Ai,
+        Page::Feeds,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,6 +146,10 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    CornerRadius,
+    BarHeight,
+    InnerGap,
+    IconSpacing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +254,12 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// Take one island off the bar; it keeps its place in the order.
+    RemoveWidget(Island),
+    /// Bring back the island the undo pop is offering.
+    UndoRemoveWidget(Island),
+    /// Put the undo pop away without bringing the island back.
+    DismissUndo,
     Quit,
     RestartExplorer,
 }
@@ -434,6 +464,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// The widget row being dragged in the settings, so it can be lit up.
+    pub widget_drag: Option<Island>,
 }
 
 impl State {
@@ -514,6 +546,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            widget_drag: None,
         }
     }
     pub fn today(&self) -> Date {
@@ -634,7 +667,7 @@ impl State {
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        self.cfg.bar.badges && (t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits()))
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {

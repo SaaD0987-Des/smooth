@@ -13,6 +13,8 @@ struct Item {
     label: String,
     act: Act,
     bad: bool,
+    /// Said, but not offered: it cannot be chosen right now.
+    off: bool,
 }
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
@@ -30,8 +32,8 @@ pub fn question(st: &State, id: &str) -> String {
     tr("Uninstall {}?").replace("{}", &name)
 }
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
-    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
-    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false, off: false });
+    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true, off: false });
     match m {
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
@@ -80,7 +82,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
-            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
+            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false, off: false };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
@@ -93,7 +95,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
-                i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Widgets))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
@@ -101,6 +103,29 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
+        }
+        Menu::Widget(island) => {
+            use smooth_core::config::Island;
+            // The last island standing cannot be taken away.
+            let last = st.cfg.bar.order.iter().filter(|x| st.cfg.bar.shown(**x)).count() <= 1;
+            let remove = if last {
+                Some(Item { glyph: g::HIDE, label: tr("Remove from bar").into(), act: Act::None, bad: false, off: true })
+            } else {
+                i(g::HIDE, tr("Remove from bar"), Act::RemoveWidget(*island))
+            };
+            let page = match island {
+                Island::Ai => Page::Ai,
+                Island::Pill => Page::Home,
+                Island::Github | Island::Status => Page::Feeds,
+                _ => Page::Widgets,
+            };
+            vec![
+                remove,
+                i(g::APPS, tr("Widget settings"), Act::Open(What::Settings(page))),
+                None,
+                i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
+                i(g::CLOSE, tr("Quit"), Act::Quit),
+            ]
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
@@ -180,12 +205,20 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;
         }
-        ui.spot(r, &i.label, 11.0, i.act);
+        if !i.off {
+            ui.spot(r, &i.label, 11.0, i.act);
+        }
         let mut q = r.inset(11.0, 0.0);
-        let col = if i.bad { c.bad } else { c.text };
+        let col = if i.off {
+            c.faint
+        } else if i.bad {
+            c.bad
+        } else {
+            c.text
+        };
         let place = q.cut_left(16.0);
         if i.glyph != NONE {
-            ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
+            ui.p.icon(i.glyph, place, 14.0, if i.off { c.faint } else if i.bad { c.bad } else { c.dim });
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);

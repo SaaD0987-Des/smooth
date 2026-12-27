@@ -640,6 +640,28 @@ impl Page {
             _ => r,
         })
     }
+    /// The widget rows of the settings, in order, where they stand on the page (scrolling
+    /// included). The grip spot of a row is as tall as the row, so its middle is the row's.
+    pub fn drag_rows(&self) -> Vec<(smooth_core::config::Island, Rect)> {
+        let mut out = vec![];
+        for (i, s) in self.out.spots.iter().enumerate() {
+            if let Some(island) = s.drag_island {
+                if let Some(r) = self.place(Place::Chrome(i)) {
+                    out.push((island, r));
+                }
+            }
+        }
+        if let Some(b) = &self.body {
+            for (i, s) in b.out.spots.iter().enumerate() {
+                if let Some(island) = s.drag_island {
+                    if let Some(r) = self.place(Place::Body(i)) {
+                        out.push((island, r));
+                    }
+                }
+            }
+        }
+        out
+    }
     /// Whether something in the scrolled part can be seen.
     pub fn in_view(&self, r: Rect) -> bool {
         self.body.as_ref().is_none_or(|b| r.bottom() > b.area.y + 2.0 && r.y < b.area.bottom() - 2.0)
@@ -804,7 +826,7 @@ impl Surface {
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        Shape { rect: px(r, cx.scale), radius: views::radius(&cx.st.cfg, &self.what, r.h) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {

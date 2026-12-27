@@ -3,6 +3,26 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.0
+
+### New
+
+- The bar hides smartly, screen by screen: on a screen with a window on it the bar steps aside, and on an empty screen it stays
+  where it is. Touch the edge of the screen and it comes out, as before. It is how a new bar starts, and an old one is brought
+  over to it once; if you would rather it always stayed, choose that in the settings and it will be left alone.
+- A full-screen app gets the whole screen. No strip is kept for the bar beside it, so nothing is cut off and windows use the
+  full height.
+- How round the corners of the islands are can be chosen, from square corners to fully round.
+- Every widget can be taken off the bar and put back, the greeting pill, the apps and the status included. Right-click a widget
+  to remove it or to open its settings, and drag widgets along the bar to put them in the order you want. One that comes back
+  returns to the place it had.
+- The widgets have their own page in the settings: the whole order in one list, each widget switched on or off, and the order
+  can be reset without switching anything back on.
+- A taskbar settings page gathers the bar in one place: where it stands, how tall it is, the gap above and below the apps, the
+  space between the app icons, when app names are shown, badges and window previews, and the clock, date and weather. One button
+  puts the taskbar settings back to how they started, without touching your order, your pins or your widgets.
+- Updates come from this fork, SaaD0987-Des/smooth on GitHub, and from nowhere else.
+
 ## 0.6.0
 
 ### New

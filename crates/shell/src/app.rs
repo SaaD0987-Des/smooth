@@ -83,6 +83,8 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// The offer to undo removing a widget has run out.
+    Undo,
 }
 
 struct TrayMenu {
@@ -493,7 +495,7 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.cfg.bar.shown(*i));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -516,7 +518,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if home && playing || self.st.cfg.bar.clock_seconds && self.st.cfg.bar.shown(Island::Status) {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -556,6 +558,10 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
+                if self.st.cfg.bar.clock_seconds {
+                    self.st.now = util::local_now();
+                    self.dirty |= topic::CLOCK;
+                }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
@@ -564,7 +570,7 @@ impl App {
                     _ => None,
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
-                let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
+                let disk_bar = bar && self.st.cfg.bar.shown(Island::Disk);
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
@@ -674,7 +680,7 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                self.after(Tick::Limits, if self.st.cfg.bar.shown(Island::Ai) { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -714,6 +720,11 @@ impl App {
                 }
             }
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Undo => {
+                if self.shown.undo.take().is_some() {
+                    self.dirty |= topic::VIEW;
+                }
+            }
         }
     }
 
@@ -1346,7 +1357,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
+        wins::FOLLOW.store(matches!(c.bar.hide, Hide::Covered | Hide::Smart), Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1451,9 +1462,22 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
-                self.reached.push(s.m.id);
+            match self.st.cfg.bar.hide {
+                Hide::Covered => {
+                    let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
+                    if self.st.wins.iter().any(reaches) {
+                        self.reached.push(s.m.id);
+                    }
+                }
+                Hide::Smart => {
+                    // Any window standing on this screen sends its bar away. The frame is
+                    // asked per screen, so a maximised window counts only where it is.
+                    let windows: Vec<(bool, (i32, i32, i32, i32))> =
+                        self.st.wins.iter().map(|w| (w.minimized, wins::frame_on(w.hwnd, s.m.id).unwrap_or((0, 0, 0, 0)))).collect();
+                    let monitors = [(s.m.id, (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h))];
+                    self.reached.extend(smooth_core::layout::smart_away(&windows, &monitors));
+                }
+                _ => {}
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
@@ -1519,12 +1543,16 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            // Without a pill there is no news to come out for; the undo offer and a shot
+            // still float on their own, without bringing the bar back.
+            let pill_shown = self.st.cfg.bar.shown(Island::Pill);
+            let undo = self.shown.undo.as_ref().is_some_and(|p| p.monitor == id);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                middle: panel == Some(true) || cargo || undo || shot && !pill_shown || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                news: pill_shown && (pointed || shot || self.news(full)),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
@@ -1635,12 +1663,27 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
+            // The island it belongs to, else the pill, else any island that is on the bar,
+            // else the middle of the bar's edge — never the corner of the screen. A
+            // switched-off island has no surface, so it falls through by itself.
+            let anchor = |s: &Overlay| {
+                s.island(island)
+                    .or_else(|| s.island(Island::Pill))
+                    .or_else(|| self.st.cfg.bar.order.iter().filter(|i| self.st.cfg.bar.shown(**i)).find_map(|i| s.island(*i)))
+                    .unwrap_or_else(|| {
+                        let pill = self.st.cfg.bar.pill_height();
+                        let y = if self.st.cfg.bar.edge == Edge::Bottom { s.ctx.h - crate::layout::MARGIN - pill } else { crate::layout::MARGIN };
+                        rect(s.ctx.w / 2.0 - 40.0, y, 80.0, pill)
+                    })
+            };
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
-                return s.island(island).or_else(|| s.island(Island::Pill));
+                return Some(anchor(s));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
-            let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
+            let Some(bar) = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill))) else {
+                return Some(anchor(s));
+            };
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
@@ -2176,7 +2219,7 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
-        if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
+        if (was.bar.order != now.bar.order || was.bar.disabled != now.bar.disabled || was.bar.disk != now.bar.disk) && now.bar.shown(Island::Disk) {
             self.later(Tick::Stats, 0);
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {

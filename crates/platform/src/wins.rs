@@ -439,6 +439,22 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }
+/// The visible frame of a window on this monitor (`left, top, right, bottom`), if it is there.
+pub fn frame_on(h: isize, monitor: isize) -> Option<(i32, i32, i32, i32)> {
+    unsafe {
+        let w = hwnd(h);
+        // A maximised window hangs a little over the edges, into the next monitor.
+        if IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
+            return None;
+        }
+        let mut q = RECT::default();
+        // Without the invisible edges that are there to be grabbed.
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() && GetWindowRect(w, &mut q).is_err() {
+            return None;
+        }
+        Some((q.left, q.top, q.right, q.bottom))
+    }
+}
 fn is_shell_overlay(class: &str, exe: &str) -> bool {
     if matches!(class, "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging") {
         return true;

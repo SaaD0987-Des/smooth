@@ -12,8 +12,10 @@ pub mod welcome;
 pub mod widgets;
 
 use crate::state::*;
-use crate::ui::{Ctx, Ui};
+use crate::ui::{g, Ctx, Kind, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::config::Config;
+use smooth_core::i18n::tr;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
@@ -47,7 +49,6 @@ pub mod topic {
 
 /// What a surface is called, for those who cannot see it.
 pub fn title(st: &State, w: &What) -> String {
-    use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
         What::Start => tr("Start").into(),
@@ -66,6 +67,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
+        What::Undo(i) => tr("{} removed").replace("{}", settings::island_name(*i)),
     }
 }
 
@@ -97,6 +99,7 @@ pub fn topics(w: &What) -> u32 {
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
+        What::Undo(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
@@ -169,6 +172,10 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
+        What::Undo(i) => {
+            let words = tr("{} removed").replace("{}", settings::island_name(*i));
+            ((sh.measure(&words, 13.0, 600, None).0.ceil() + 148.0).clamp(260.0, 400.0), 46.0)
+        }
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
@@ -184,10 +191,10 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-/// Corner radius of the glass.
-pub fn radius(w: &What, h: f32) -> f32 {
+/// Corner radius of the glass. The islands and the undo pop follow the chosen radius.
+pub fn radius(cfg: &Config, w: &What, h: f32) -> f32 {
     match w {
-        What::Island(_) => (h / 2.0).min(24.0),
+        What::Island(_) | What::Undo(_) => cfg.bar.corner_radius.min(h / 2.0),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
@@ -209,6 +216,15 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
+        What::Undo(i) => {
+            let c = ui.c;
+            let mut a = ui.p.area().inset(6.0, 6.0);
+            ui.icon_button(a.cut_right(32.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::DismissUndo);
+            a.cut_right(4.0);
+            ui.button(a.cut_right(72.0).center(72.0, 32.0), None, tr("Undo"), Kind::Primary, Act::UndoRemoveWidget(*i));
+            a.cut_right(8.0);
+            ui.text(&tr("{} removed").replace("{}", settings::island_name(*i)), a.inset(10.0, 0.0), 13.0, 600, c.text);
+        }
         What::Tip(t) => {
             let mut a = ui.p.area();
             if let Some(c) = swatch(t) {

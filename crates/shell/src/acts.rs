@@ -1,7 +1,7 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, panel_owner, Slot};
+use crate::overlay::{grows_from, panel_owner, Panel, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
@@ -409,6 +409,39 @@ impl App {
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);
+            }
+            Act::RemoveWidget(island) => {
+                // The last island standing stays.
+                if self.st.cfg.bar.order.iter().filter(|i| self.st.cfg.bar.shown(**i)).count() > 1 {
+                    // Its own panel, or one that grows out of it, goes first.
+                    if matches!(self.panel(), Some(What::Widget(i)) if *i == island) || self.panel().and_then(panel_owner) == Some(island) {
+                        self.close(false);
+                    }
+                    self.set(|c| c.bar.set_shown(island, false));
+                    // The offer to undo floats at the middle of the bar's edge on this
+                    // screen, even if the bar itself is away or the pill was the one removed.
+                    let from = self.screen(at.monitor).map_or(at.from, |s| {
+                        let (w, h, pill) = (s.ctx.w, s.ctx.h, self.st.cfg.bar.pill_height());
+                        let y = if self.st.cfg.bar.edge == smooth_core::config::Edge::Bottom { h - crate::layout::MARGIN - pill } else { crate::layout::MARGIN };
+                        smooth_core::rect(w / 2.0 - 40.0, y, 80.0, pill)
+                    });
+                    self.shown.undo = Some(Panel { what: What::Undo(island), monitor: at.monitor, from });
+                    self.later(Tick::Undo, 6000);
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::UndoRemoveWidget(island) => {
+                self.set(|c| c.bar.set_shown(island, true));
+                if matches!(self.shown.undo.as_ref().map(|p| &p.what), Some(What::Undo(i)) if *i == island) {
+                    self.shown.undo = None;
+                    self.cancel(Tick::Undo);
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::DismissUndo => {
+                self.shown.undo = None;
+                self.cancel(Tick::Undo);
+                self.dirty |= topic::VIEW;
             }
             Act::Quit => self.quit(),
             Act::RestartExplorer => util::thread("explorer", || {

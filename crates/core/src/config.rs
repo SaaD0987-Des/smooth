@@ -22,8 +22,16 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
-    /// When the bar leaves by itself.
-    Hide { Never, Covered, Always }
+    /// When the bar leaves by itself. `Smart`: on each screen, while a window is on that screen.
+    Hide { Never, Smart, Covered, Always }
+);
+choice!(
+    /// Where the row of islands stands on the screen.
+    Alignment { Center, Left, Right }
+);
+choice!(
+    /// When the name of an app is shown beside its icon.
+    AppNames { Hover, Always, Never }
 );
 choice!(
     /// Which limit of an account stands for all of them.
@@ -123,8 +131,9 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
-    pub fn fixed(self) -> bool {
+    /// The pill, the apps and the status keep their place first when room runs out.
+    /// They can still be switched off like the rest; this is only about who gives way.
+    pub fn priority(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
 }
@@ -184,7 +193,15 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// Every island, in the order they stand. Switched-off ones keep their place here.
     pub order: Vec<Island>,
+    /// The islands of `order` that are switched off.
+    pub disabled: Vec<Island>,
+    /// Which shape `order` and `disabled` have. Missing in files from before 0.7, which is how
+    /// they are known and brought over once; the field-level default keeps it missing, where the
+    /// defaults of the whole bar would already claim the new shape.
+    #[serde(default)]
+    pub order_version: Option<u32>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -193,11 +210,30 @@ pub struct Bar {
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    pub alignment: Alignment,
+    /// Height of an island, before the gap above and below the apps is counted in.
+    pub height: f32,
+    /// Gap above and below the apps inside their island.
+    pub inner_gap: f32,
+    /// Gap between the app icons.
+    pub icon_spacing: f32,
+    /// How round the corners of the islands are.
+    pub corner_radius: f32,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
+    /// Kept in step with `app_names` for files and readers from before it existed.
     pub labels: bool,
+    /// `None` until chosen: then `labels` says, as it did before.
+    pub app_names: Option<AppNames>,
+    /// Counts and marks on the app icons.
+    pub badges: bool,
+    /// Pictures of windows over the app icons.
+    pub previews: bool,
+    pub clock_seconds: bool,
+    pub show_date: bool,
+    pub show_weather: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -209,22 +245,94 @@ pub struct Bar {
 }
 
 impl Bar {
+    pub const ICON_SIZE_MIN: f32 = 16.0;
+    pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const CORNER_RADIUS_MIN: f32 = 0.0;
+    pub const CORNER_RADIUS_MAX: f32 = 23.0;
+    pub const CORNER_RADIUS_DEFAULT: f32 = 20.0;
+    pub const HEIGHT_MIN: f32 = 32.0;
+    pub const HEIGHT_MAX: f32 = 64.0;
+    pub const HEIGHT_DEFAULT: f32 = 40.0;
+    pub const INNER_GAP_MIN: f32 = 0.0;
+    pub const INNER_GAP_MAX: f32 = 16.0;
+    pub const INNER_GAP_DEFAULT: f32 = 7.0;
+    pub const ICON_SPACING_MIN: f32 = 0.0;
+    pub const ICON_SPACING_MAX: f32 = 20.0;
+    pub const ICON_SPACING_DEFAULT: f32 = 8.0;
+
+    /// The order a new bar starts with, and the one a reset of the order goes back to.
+    pub const DEFAULT_ORDER: [Island; 13] = [
+        Island::Apps,
+        Island::Pill,
+        Island::Disk,
+        Island::Memory,
+        Island::Cpu,
+        Island::Status,
+        Island::Ai,
+        Island::Network,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Tray,
+        Island::ShowDesktop,
+    ];
+
+    /// Whether this island is on the bar: it has a place in the order and is not switched off.
+    pub fn shown(&self, i: Island) -> bool {
+        self.order.contains(&i) && !self.disabled.contains(&i)
+    }
+
+    /// Switch an island on or off. Its place in the order stays, so switching it back on
+    /// brings it back where it was.
+    pub fn set_shown(&mut self, i: Island, on: bool) {
+        if on {
+            if !self.order.contains(&i) {
+                self.order.push(i);
+            }
+            self.disabled.retain(|d| *d != i);
+        } else if self.order.contains(&i) && !self.disabled.contains(&i) {
+            self.disabled.push(i);
+        }
+    }
+
+    /// The order goes back to the starting one; what is switched off stays switched off.
+    pub fn reset_order(&mut self) {
+        self.order = Self::DEFAULT_ORDER.to_vec();
+    }
+
+    /// When app names are shown, from `app_names` if it was chosen, else from the older `labels`.
+    pub fn names(&self) -> AppNames {
+        match self.app_names {
+            Some(n) => n,
+            None if self.labels => AppNames::Hover,
+            None => AppNames::Never,
+        }
+    }
+
+    /// How tall an island stands: the chosen height, with the gap above and below the apps
+    /// counted against the starting gap, so a wider gap makes a taller island.
+    pub fn island_height(&self) -> f32 {
+        (self.height + 2.0 * (self.inner_gap - Self::INNER_GAP_DEFAULT)).clamp(24.0, 84.0)
+    }
+
+    /// The pill stands a little taller than the islands beside it.
+    pub fn pill_height(&self) -> f32 {
+        self.island_height() + 6.0
+    }
+
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
+            // A pinned icon needs its island: switch the tray on, and give it a place if it has none.
+            self.disabled.retain(|i| *i != Island::Tray);
             if !self.order.contains(&Island::Tray) {
                 let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
                 self.order.insert(at, Island::Tray);
             }
         }
     }
-}
-
-impl Bar {
-    pub const ICON_SIZE_MIN: f32 = 16.0;
-    pub const ICON_SIZE_MAX: f32 = 32.0;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -340,16 +448,29 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: Self::DEFAULT_ORDER.to_vec(),
+            disabled: vec![Network, Github, ScreenTime, Wallpaper, Tray, ShowDesktop],
+            order_version: Some(1),
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
-            hide: Hide::Never,
+            hide: Hide::Smart,
             reserve_space: true,
+            alignment: Alignment::Center,
+            height: Self::HEIGHT_DEFAULT,
+            inner_gap: Self::INNER_GAP_DEFAULT,
+            icon_spacing: Self::ICON_SPACING_DEFAULT,
+            corner_radius: Self::CORNER_RADIUS_DEFAULT,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            app_names: None,
+            badges: true,
+            previews: true,
+            clock_seconds: false,
+            show_date: true,
+            show_weather: true,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -436,8 +557,47 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
+        // A bar table without `order_version` is from before 0.7: its order held only the islands
+        // that were on. Bring it over once — what was on stays on, in the new starting order, and
+        // the bar hides smartly from then on. No bar table at all is a new file, whose defaults
+        // already are the new shape. The marker is written back, so this never runs twice and a
+        // later choice of `never` is left alone.
+        let old_bar = t.get("bar").and_then(|v| v.as_table()).is_some_and(|b| !b.contains_key("order_version"));
+        if old_bar {
+            let mut enabled: Vec<Island> = vec![];
+            for i in &c.bar.order {
+                if !enabled.contains(i) {
+                    enabled.push(*i);
+                }
+            }
+            c.bar.order = Bar::DEFAULT_ORDER.to_vec();
+            c.bar.disabled = Bar::DEFAULT_ORDER.iter().copied().filter(|i| !enabled.contains(i)).collect();
+            c.bar.hide = Hide::Smart;
+            c.bar.order_version = Some(1);
+            if c.bar.app_names.is_none() && !c.bar.labels {
+                c.bar.app_names = Some(AppNames::Never);
+            }
+        }
         c.repair();
         c
+    }
+    /// The taskbar settings go back to how they start. The order of the islands, which of them
+    /// are off, the pins and the other choices of one's own stay as they are.
+    pub fn reset_taskbar_settings(&mut self) {
+        let old = std::mem::take(&mut self.bar);
+        self.bar = Bar {
+            order: old.order,
+            disabled: old.disabled,
+            pins: old.pins,
+            hidden_apps: old.hidden_apps,
+            icons: old.icons,
+            start_pins: old.start_pins,
+            tray_pins: old.tray_pins,
+            disk: old.disk,
+            ..Bar::default()
+        };
+        self.look = Look::default();
+        self.general.clock = Clock::Auto;
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
@@ -448,15 +608,40 @@ impl Config {
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
         }
+        // Every island has a place in the order, once; one that has none goes to the end,
+        // switched off. None is forced on, the pill, the apps and the status included.
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
-            if !self.bar.order.contains(&must) {
-                self.bar.order.insert(at.min(self.bar.order.len()), must);
+        seen.clear();
+        self.bar.disabled.retain(|i| seen.insert(*i));
+        self.bar.disabled.retain(|i| self.bar.order.contains(i));
+        for i in Island::ALL {
+            if !self.bar.order.contains(i) {
+                self.bar.order.push(*i);
+                if !self.bar.disabled.contains(i) {
+                    self.bar.disabled.push(*i);
+                }
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.bar.corner_radius = if self.bar.corner_radius.is_finite() {
+            self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round()
+        } else {
+            Bar::CORNER_RADIUS_DEFAULT
+        };
+        self.bar.height = if self.bar.height.is_finite() { self.bar.height.clamp(Bar::HEIGHT_MIN, Bar::HEIGHT_MAX).round() } else { Bar::HEIGHT_DEFAULT };
+        self.bar.inner_gap = if self.bar.inner_gap.is_finite() {
+            self.bar.inner_gap.clamp(Bar::INNER_GAP_MIN, Bar::INNER_GAP_MAX).round()
+        } else {
+            Bar::INNER_GAP_DEFAULT
+        };
+        self.bar.icon_spacing = if self.bar.icon_spacing.is_finite() {
+            self.bar.icon_spacing.clamp(Bar::ICON_SPACING_MIN, Bar::ICON_SPACING_MAX).round()
+        } else {
+            Bar::ICON_SPACING_DEFAULT
+        };
+        self.bar.labels = self.bar.names() != AppNames::Never;
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -498,26 +683,49 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
-        assert!(!c.bar.order.contains(&Island::ShowDesktop));
-        c.bar.order.push(Island::ShowDesktop);
+        // Show desktop has its place in the order from the start, switched off.
+        assert!(c.bar.order.contains(&Island::ShowDesktop) && !c.bar.shown(Island::ShowDesktop));
+        c.bar.set_shown(Island::ShowDesktop, true);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
+        // An old order of three: those three stay on, in the new starting order, the rest off.
         let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
-        assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
+        assert!(c.bar.tray_pins.is_empty());
+        assert_eq!(c.bar.order, Bar::DEFAULT_ORDER);
+        for i in [Island::Status, Island::Pill, Island::Apps] {
+            assert!(c.bar.shown(i), "{i:?}");
+        }
+        for i in Bar::DEFAULT_ORDER.iter().copied().filter(|i| ![Island::Status, Island::Pill, Island::Apps].contains(i)) {
+            assert!(!c.bar.shown(i), "{i:?}");
+        }
+        assert!(c.bar.disabled.contains(&Island::Tray));
+        // Pinning switches the tray on, in its place in the starting order.
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");
         assert_eq!(c.bar.tray_pins, ["app:chat:1", "guid:2222"]);
-        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
+        assert!(c.bar.shown(Island::Tray) && !c.bar.disabled.contains(&Island::Tray));
+        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::ShowDesktop]));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        // Unpinning leaves the tray on.
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.tray_pins, ["guid:2222"]);
+        assert!(c.bar.shown(Island::Tray));
         c.bar.order.rotate_left(1);
+        let tray_at = c.bar.order.iter().position(|i| *i == Island::Tray);
         c.bar.toggle_tray_pin("guid:2222");
         c.bar.toggle_tray_pin("app:chat:1");
-        assert_eq!(c.bar.order.last(), Some(&Island::Tray));
+        assert_eq!(c.bar.order.iter().position(|i| *i == Island::Tray), tray_at, "a tray with a place keeps it");
+        assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+        // A tray with no place at all is put before the status when an icon is pinned.
+        c.bar.order.retain(|i| *i != Island::Tray);
+        c.bar.disabled.push(Island::Tray);
+        c.bar.toggle_tray_pin("app:chat:1");
+        c.bar.toggle_tray_pin("guid:2222");
+        assert!(c.bar.shown(Island::Tray));
+        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
@@ -533,8 +741,12 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
+        // The old order held only the processor, twice: it alone stays on. The pill, the apps and
+        // the status have their place in the order once, switched off like the rest.
+        assert!(c.bar.shown(Island::Cpu) && c.bar.hide == Hide::Smart);
         for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
+            assert!(!c.bar.shown(must), "{must:?}");
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
@@ -557,5 +769,182 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn a_new_bar_hides_smartly_in_the_starting_order() {
+        let c = Config::default();
+        assert_eq!(c.bar.hide, Hide::Smart);
+        assert_eq!(c.bar.order, Bar::DEFAULT_ORDER);
+        assert_eq!(
+            c.bar.disabled,
+            [Island::Network, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray, Island::ShowDesktop]
+        );
+        assert_eq!(c.bar.order_version, Some(1));
+        assert_eq!((c.bar.corner_radius, c.bar.height, c.bar.inner_gap, c.bar.icon_spacing), (20.0, 40.0, 7.0, 8.0));
+        assert_eq!((c.bar.alignment, c.bar.app_names, c.bar.names(), c.bar.labels), (Alignment::Center, None, AppNames::Hover, true));
+        assert!(c.bar.badges && c.bar.previews && !c.bar.clock_seconds && c.bar.show_date && c.bar.show_weather);
+        // No file, and a file without a bar table, both start this way.
+        assert_eq!(Config::parse(""), c);
+        assert_eq!(Config::parse("[general]\nname = \"Ola\"\n").bar, c.bar);
+        for i in [Island::Pill, Island::Apps, Island::Status] {
+            assert!(i.priority(), "{i:?}");
+        }
+        assert!(!Island::Cpu.priority());
+    }
+    #[test]
+    fn an_old_bar_keeps_what_was_on_and_is_brought_over_once() {
+        let old = "[bar]\norder = [\"cpu\", \"status\", \"pill\", \"apps\", \"cpu\"]\nhide = \"never\"\nlabels = false\n";
+        let c = Config::parse(old);
+        assert_eq!(c.bar.order, Bar::DEFAULT_ORDER);
+        assert_eq!(c.bar.hide, Hide::Smart);
+        assert_eq!(c.bar.order_version, Some(1));
+        for i in Bar::DEFAULT_ORDER {
+            assert_eq!(c.bar.shown(i), [Island::Cpu, Island::Status, Island::Pill, Island::Apps].contains(&i), "{i:?}");
+        }
+        assert_eq!(
+            c.bar.disabled,
+            [
+                Island::Disk,
+                Island::Memory,
+                Island::Ai,
+                Island::Network,
+                Island::Github,
+                Island::ScreenTime,
+                Island::Wallpaper,
+                Island::Tray,
+                Island::ShowDesktop
+            ]
+        );
+        // Names were off and stay off, now said the new way as well.
+        assert_eq!((c.bar.app_names, c.bar.names(), c.bar.labels), (Some(AppNames::Never), AppNames::Never, false));
+        // Written back and read again, nothing moves: the bringing-over does not run twice.
+        let saved = toml::to_string_pretty(&c).unwrap();
+        assert_eq!(Config::parse(&saved), c);
+        // And a `never` chosen after that is the user's, and stays.
+        let mut c = c;
+        c.bar.hide = Hide::Never;
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(saved, c);
+        assert_eq!(saved.bar.hide, Hide::Never);
+        let direct = Config::parse("[bar]\norder_version = 1\nhide = \"never\"\norder = [\"apps\"]\ndisabled = []\n");
+        assert_eq!(direct.bar.hide, Hide::Never);
+        assert!(direct.bar.shown(Island::Apps) && !direct.bar.shown(Island::Pill));
+    }
+    #[test]
+    fn an_island_switched_back_on_returns_to_its_place() {
+        let mut bar = Bar::default();
+        let at = bar.order.iter().position(|i| *i == Island::Memory);
+        bar.set_shown(Island::Memory, false);
+        assert!(!bar.shown(Island::Memory));
+        assert_eq!(bar.order.iter().position(|i| *i == Island::Memory), at);
+        bar.set_shown(Island::Memory, true);
+        assert!(bar.shown(Island::Memory) && !bar.disabled.contains(&Island::Memory));
+        assert_eq!(bar.order.iter().position(|i| *i == Island::Memory), at);
+        // Switching off twice, and on twice, changes nothing the second time.
+        bar.set_shown(Island::ShowDesktop, true);
+        bar.set_shown(Island::ShowDesktop, true);
+        assert!(bar.shown(Island::ShowDesktop));
+        bar.set_shown(Island::ShowDesktop, false);
+        bar.set_shown(Island::ShowDesktop, false);
+        assert_eq!(bar.disabled.iter().filter(|i| **i == Island::ShowDesktop).count(), 1);
+    }
+    #[test]
+    fn resetting_the_order_keeps_what_is_off() {
+        let mut bar = Bar::default();
+        bar.order.reverse();
+        bar.disabled = vec![Island::Cpu, Island::Tray];
+        bar.reset_order();
+        assert_eq!(bar.order, Bar::DEFAULT_ORDER);
+        assert_eq!(bar.disabled, [Island::Cpu, Island::Tray]);
+        assert!(!bar.shown(Island::Cpu) && bar.shown(Island::Apps));
+    }
+    #[test]
+    fn bar_sizes_are_clamped_and_rounded() {
+        let mut c = Config::default();
+        let check = |c: &mut Config, corner: f32, height: f32, gap: f32, spacing: f32| {
+            c.bar.corner_radius = corner;
+            c.bar.height = height;
+            c.bar.inner_gap = gap;
+            c.bar.icon_spacing = spacing;
+            c.repair();
+            (c.bar.corner_radius, c.bar.height, c.bar.inner_gap, c.bar.icon_spacing)
+        };
+        assert_eq!(check(&mut c, 99.0, 999.0, 99.0, 99.0), (23.0, 64.0, 16.0, 20.0));
+        assert_eq!(check(&mut c, -5.0, 1.0, -1.0, -1.0), (0.0, 32.0, 0.0, 0.0));
+        assert_eq!(check(&mut c, f32::NAN, f32::NAN, f32::NAN, f32::NAN), (20.0, 40.0, 7.0, 8.0));
+        assert_eq!(check(&mut c, f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY), (20.0, 40.0, 7.0, 8.0));
+        assert_eq!(check(&mut c, 12.6, 44.4, 3.5, 9.6), (13.0, 44.0, 4.0, 10.0));
+        // Repair neither brings an old bar over nor switches anything on by itself.
+        c.bar.order_version = Some(1);
+        c.bar.hide = Hide::Never;
+        c.repair();
+        assert_eq!(c.bar.hide, Hide::Never);
+    }
+    #[test]
+    fn the_gap_above_and_below_the_apps_makes_the_island_taller() {
+        let mut bar = Bar::default();
+        assert_eq!((bar.island_height(), bar.pill_height()), (40.0, 46.0));
+        bar.inner_gap = 0.0;
+        assert_eq!(bar.island_height(), 26.0);
+        bar.inner_gap = 16.0;
+        assert_eq!(bar.island_height(), 58.0);
+        bar.height = 50.0;
+        bar.inner_gap = 7.0;
+        assert_eq!((bar.island_height(), bar.pill_height()), (50.0, 56.0));
+    }
+    #[test]
+    fn resetting_the_taskbar_settings_keeps_ones_own_choices() {
+        let mut c = Config::default();
+        c.bar.order.reverse();
+        c.bar.disabled = vec![Island::Cpu];
+        c.bar.pins = Some(vec!["a".into()]);
+        c.bar.hidden_apps = vec!["b".into()];
+        c.bar.icons.insert("a".into(), "C:\\x.png".into());
+        c.bar.start_pins = Some(vec!["c".into()]);
+        c.bar.tray_pins = vec!["guid:1".into()];
+        c.bar.disk = DiskShows::Activity;
+        c.bar.hide = Hide::Always;
+        c.bar.alignment = Alignment::Left;
+        c.bar.corner_radius = 0.0;
+        c.bar.height = 64.0;
+        c.bar.inner_gap = 16.0;
+        c.bar.icon_spacing = 0.0;
+        c.bar.app_names = Some(AppNames::Always);
+        c.bar.badges = false;
+        c.bar.previews = false;
+        c.bar.clock_seconds = true;
+        c.bar.show_date = false;
+        c.bar.show_weather = false;
+        c.look.theme = Theme::Dark;
+        c.look.tint = 0.9;
+        c.general.clock = Clock::H24;
+        c.general.name = "Ola".into();
+        let (order, disabled) = (c.bar.order.clone(), c.bar.disabled.clone());
+        c.reset_taskbar_settings();
+        assert_eq!((c.bar.order.clone(), c.bar.disabled.clone()), (order, disabled));
+        assert_eq!(c.bar.pins, Some(vec!["a".to_string()]));
+        assert_eq!(c.bar.hidden_apps, ["b"]);
+        assert_eq!(c.bar.icons.get("a").map(String::as_str), Some("C:\\x.png"));
+        assert_eq!(c.bar.start_pins, Some(vec!["c".to_string()]));
+        assert_eq!(c.bar.tray_pins, ["guid:1"]);
+        assert_eq!(c.bar.disk, DiskShows::Activity);
+        let d = Bar::default();
+        assert_eq!(
+            (c.bar.hide, c.bar.alignment, c.bar.corner_radius, c.bar.height, c.bar.inner_gap, c.bar.icon_spacing),
+            (d.hide, d.alignment, d.corner_radius, d.height, d.inner_gap, d.icon_spacing)
+        );
+        assert_eq!((c.bar.app_names, c.bar.labels, c.bar.badges, c.bar.previews), (None, true, true, true));
+        assert_eq!((c.bar.clock_seconds, c.bar.show_date, c.bar.show_weather, c.bar.order_version), (false, true, true, Some(1)));
+        assert_eq!(c.look, Look::default());
+        assert_eq!((c.general.clock, c.general.name.as_str()), (Clock::Auto, "Ola"));
+    }
+    #[test]
+    fn app_names_and_labels_say_the_same_thing() {
+        let c = Config::parse("[bar]\norder_version = 1\napp_names = \"always\"\nlabels = false\n");
+        assert_eq!((c.bar.names(), c.bar.labels), (AppNames::Always, true));
+        let c = Config::parse("[bar]\norder_version = 1\napp_names = \"never\"\nlabels = true\n");
+        assert_eq!((c.bar.names(), c.bar.labels), (AppNames::Never, false));
+        let c = Config::parse("[bar]\norder_version = 1\nlabels = false\n");
+        assert_eq!((c.bar.app_names, c.bar.names(), c.bar.labels), (None, AppNames::Never, false));
     }
 }
