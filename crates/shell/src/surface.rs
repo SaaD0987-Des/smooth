@@ -804,7 +804,11 @@ impl Page {
 /// The colours the bar itself is painted in: smoked when that switch is on, the theme's
 /// otherwise. Menus, panels and settings are not the bar and keep the theme either way.
 fn bar_palette(st: &State) -> Palette {
-    if st.cfg.look.smoked_glass { st.pal.smoked() } else { st.pal }
+    if st.cfg.look.smoked_glass {
+        st.pal.smoked()
+    } else {
+        st.pal
+    }
 }
 fn content_palette(st: &State, w: &What) -> Palette {
     match w {
