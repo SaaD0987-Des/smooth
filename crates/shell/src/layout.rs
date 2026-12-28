@@ -20,6 +20,9 @@ pub fn strip(st: &State) -> f32 {
 /// `held`: an island being dragged. Its place in the row stays empty for it — the neighbours
 /// stand where they would land — while the island itself follows the pointer.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, held: Option<Island>) -> Vec<(Island, Rect)> {
+    // On one joined bar the islands stand against each other; the dividers are drawn on the
+    // glass behind them, so there is no gap to click through and no menu is lost.
+    let gap = if st.cfg.bar.one_bar { 0.0 } else { GAP };
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(order.len() / 2);
     // Switched-off islands keep their place in the order, but take no room here.
@@ -31,7 +34,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let slot = bar::slot_width(st) + if st.cfg.bar.names() == AppNames::Always { 72.0 } else { 0.0 };
     ctx.apps = 0;
     while items.iter().any(|i| i.kind == Island::Apps) {
-        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + gap).sum();
         let (least, room) = (10.0 + slot, ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, slot, least, room);
         if ctx.apps >= n.min(4) && room >= least {
@@ -53,7 +56,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     loop {
         let corner = items.last().is_some_and(|i| i.kind == Island::ShowDesktop) && held != Some(Island::ShowDesktop);
         let row_items = if corner { &items[..items.len() - 1] } else { &items[..] };
-        let total: f32 = row_items.iter().map(|i| i.w + GAP).sum::<f32>() - GAP;
+        let total: f32 = row_items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
         if row_items.len() <= 1 || total <= ctx.w - MARGIN * 2.0 {
             break;
         }
@@ -78,13 +81,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             p.x += dx;
         }
     };
-    let mut placed = row(&items, ctx.w, GAP);
+    let mut placed = row(&items, ctx.w, gap);
     align(&mut placed);
     let corner = corner.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
-            placed = row(&items, ctx.w, GAP);
+            placed = row(&items, ctx.w, gap);
             align(&mut placed);
         }
         room
@@ -105,9 +108,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let pill_h = st.cfg.bar.pill_height();
     let line = if bottom { ctx.h - MARGIN - pill_h / 2.0 } else { MARGIN + pill_h / 2.0 };
     let place = |p: Placed<Island>| {
-        let rest = if p.kind == Island::Pill { pill_h } else { st.cfg.bar.island_height() };
+        // One bar is one height, the pill's; separate islands keep their own.
+        let rest = if st.cfg.bar.one_bar || p.kind == Island::Pill { pill_h } else { st.cfg.bar.island_height() };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
+            _ if st.cfg.bar.one_bar => pill_h,
             _ if p.kind == Island::Pill => bar::pill_height(st),
             _ => st.cfg.bar.island_height(),
         };
@@ -115,6 +120,26 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
     placed.into_iter().map(place).collect()
+}
+
+/// The runs of islands that stand on one piece of glass, and where the dividers between them
+/// fall from each run's left edge. The desktop button keeps its own glass, and an island grown
+/// into a panel stands apart, so both break a run. Islands that do not touch break it too.
+pub fn joined_runs(places: &[(Island, Rect)], grown: Option<Island>) -> Vec<(Rect, Vec<f32>)> {
+    let mut runs: Vec<(Rect, Vec<f32>)> = vec![];
+    for (i, r) in places {
+        if *i == Island::ShowDesktop || grown == Some(*i) {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((run, dividers)) if (r.x - run.right()).abs() <= 0.5 && (r.y - run.y).abs() <= 0.5 && (r.h - run.h).abs() <= 0.5 => {
+                dividers.push(run.w);
+                run.w += r.w;
+            }
+            _ => runs.push((*r, vec![])),
+        }
+    }
+    runs
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
@@ -298,6 +323,28 @@ mod tests {
         assert!(islands(&st, &sh, &mut ctx, None, None).iter().all(|i| i.0 != Island::Pill));
         st.cfg.bar.disabled = st.cfg.bar.order.clone();
         assert!(islands(&st, &sh, &mut ctx, None, None).is_empty());
+    }
+    #[test]
+    fn one_bar_joins_the_islands_and_keeps_the_desktop_apart() {
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.one_bar = true;
+        st.cfg.bar.set_shown(Island::ShowDesktop, true);
+        let v = islands(&st, &shared(), &mut ctx, None, None);
+        let row: Vec<_> = v.iter().filter(|i| i.0 != Island::ShowDesktop).collect();
+        assert!(row.iter().all(|i| i.1.h == st.cfg.bar.pill_height() && i.1.y == row[0].1.y));
+        for pair in row.windows(2) {
+            assert_eq!(pair[0].1.right(), pair[1].1.x, "no gap to click through");
+        }
+        let runs = joined_runs(&v, None);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].0.w, row.iter().map(|i| i.1.w).sum::<f32>());
+        assert_eq!(runs[0].1.len(), row.len() - 1);
+        // A panel grown from an island breaks the run around it.
+        assert_eq!(joined_runs(&v, Some(Island::Pill)).len(), 2);
+        // Alignment still says where the joined bar stands.
+        st.cfg.bar.alignment = Alignment::Left;
+        let v = islands(&st, &shared(), &mut ctx, None, None);
+        assert_eq!(v[0].1.x, MARGIN);
     }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {

@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.1
+
+### New
+
+- Smoked glass: a switch in the Glass settings makes the bar dark smoked glass — a near-clear dark tint over a heavier
+  blur, a hairline white edge brighter along the top, white text and a softer shadow. Menus and settings keep your theme.
+- One bar: a switch next to Floating panels puts every widget on one continuous piece of glass with thin dividers between
+  them, in the same order. Dragging, removing and right-click menus work as before, and the desktop button stays separate.
+- Both switches start off, so nothing changes until you turn them on.
+
 ## 0.7.0
 
 ### New

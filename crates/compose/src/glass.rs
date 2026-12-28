@@ -37,9 +37,12 @@ pub enum Backdrop {
     Solid,
 }
 
+#[derive(Clone)]
 pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
+    /// The same shadow, softer: for the smoked glass.
+    pub shadow_soft: CompositionNineGridBrush,
     pub shadow_reach: f32,
 }
 
@@ -48,14 +51,24 @@ impl GlassStyle {
         let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
         let inset = reach + corner;
         let n = (inset * 2.0) as u32 + 2;
-        let px = shadow_pixels(n, reach, corner, strength);
-        let layer = gfx.layer()?;
-        layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
-        layer.stretch()?;
-        let nine = gfx.compositor.CreateNineGridBrush()?;
-        nine.SetInsets(inset)?;
-        nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        let brush = |strength: f32| -> Result<CompositionNineGridBrush> {
+            let px = shadow_pixels(n, reach, corner, strength);
+            let layer = gfx.layer()?;
+            layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
+            layer.stretch()?;
+            let nine = gfx.compositor.CreateNineGridBrush()?;
+            nine.SetInsets(inset)?;
+            nine.SetSource(layer.brush())?;
+            Ok(nine)
+        };
+        Ok(GlassStyle { backdrop, shadow: brush(strength)?, shadow_soft: brush(strength * 0.55)?, shadow_reach: reach })
+    }
+}
+
+impl GlassStyle {
+    /// No backdrop of its own, for glass that is only content on another piece of glass.
+    pub fn flat(&self) -> GlassStyle {
+        GlassStyle { backdrop: Backdrop::Solid, ..self.clone() }
     }
 }
 
@@ -206,9 +219,15 @@ impl Glass {
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
-                    // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                    // Smoked glass blurs harder, about 34px across; the host backdrop has no
+                    // blur of its own to set, so the blur is an effect over it. The rest puts
+                    // back the life raw blur washes out.
+                    let fx = if p.smoked {
+                        Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.shadow_reach * 0.5)
+                    } else {
+                        Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 })
+                    };
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -251,10 +270,18 @@ impl Glass {
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim_end))?)?;
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 
-        self.shadow.SetBrush(&s.shadow)?;
+        // No shadow, the usual one, or the softer one the smoked glass asks for.
+        let shadow: CompositionBrush = if p.shadow_scale == 0.0 {
+            c.CreateColorBrushWithColor(ui_color(Color::BLACK.alpha(0.0)))?.cast()?
+        } else if p.shadow_scale < 0.8 {
+            s.shadow_soft.cast()?
+        } else {
+            s.shadow.cast()?
+        };
+        self.shadow.SetBrush(&shadow)?;
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)

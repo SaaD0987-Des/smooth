@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     Island(Island),
+    /// The one joined bar behind the islands: where its dividers stand, from its left edge.
+    JoinedBar(Vec<f32>),
     Home,
     Start,
     Code,

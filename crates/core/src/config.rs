@@ -187,6 +187,8 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    /// Dark smoked glass on the bar alone; menus and settings keep the theme.
+    pub smoked_glass: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -207,6 +209,8 @@ pub struct Bar {
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
+    /// All the widgets on one continuous piece of glass, with thin dividers between them.
+    pub one_bar: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -440,6 +444,7 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            smoked_glass: false,
         }
     }
 }
@@ -454,6 +459,7 @@ impl Default for Bar {
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
+            one_bar: false,
             hide: Hide::Smart,
             reserve_space: true,
             alignment: Alignment::Center,
@@ -865,6 +871,13 @@ mod tests {
         assert_eq!((bar.island_height(), bar.pill_height()), (50.0, 56.0));
     }
     #[test]
+    fn smoked_glass_and_one_bar_start_off_and_old_files_load() {
+        let c = Config::parse("[look]\ntheme = \"dark\"\n[bar]\norder_version = 1\n");
+        assert!(!c.look.smoked_glass && !c.bar.one_bar);
+        let c = Config::parse("[look]\nsmoked_glass = true\n[bar]\norder_version = 1\none_bar = true\n");
+        assert!(c.look.smoked_glass && c.bar.one_bar);
+    }
+    #[test]
     fn resetting_the_taskbar_settings_keeps_ones_own_choices() {
         let mut c = Config::default();
         c.bar.order.reverse();
@@ -889,6 +902,8 @@ mod tests {
         c.bar.show_weather = false;
         c.look.theme = Theme::Dark;
         c.look.tint = 0.9;
+        c.look.smoked_glass = true;
+        c.bar.one_bar = true;
         c.general.clock = Clock::H24;
         c.general.name = "Ola".into();
         let (order, disabled) = (c.bar.order.clone(), c.bar.disabled.clone());
@@ -907,6 +922,7 @@ mod tests {
         );
         assert_eq!((c.bar.app_names, c.bar.labels, c.bar.badges, c.bar.previews), (None, true, true, true));
         assert_eq!((c.bar.clock_seconds, c.bar.show_date, c.bar.show_weather, c.bar.order_version), (false, true, true, Some(1)));
+        assert!(!c.look.smoked_glass && !c.bar.one_bar, "both new switches reset to off");
         assert_eq!(c.look, Look::default());
         assert_eq!((c.general.clock, c.general.name.as_str()), (Clock::Auto, "Ola"));
     }

@@ -140,6 +140,12 @@ pub struct Palette {
     /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
     pub rim: Color,
+    /// The rim at the bottom; the top is `rim`.
+    pub rim_end: Color,
+    /// How strong the shadow under the glass is, against the usual one.
+    pub shadow_scale: f32,
+    /// The dark smoked glass of the bar: near-clear dark tint, white text.
+    pub smoked: bool,
     pub good: Color,
     pub warn: Color,
     pub bad: Color,
@@ -169,6 +175,9 @@ impl Palette {
                 tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
                 solid: Color::from_hsl(h, 0.10, 0.09),
                 rim: Color::WHITE.alpha(0.16),
+                rim_end: Color::WHITE.alpha(0.16 * 0.3),
+                shadow_scale: 1.0,
+                smoked: false,
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
                 bad: rgb(0xf87171),
@@ -197,11 +206,45 @@ impl Palette {
                 tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
                 solid: Color::from_hsl(h, 0.16, 0.95),
                 rim: Color::WHITE.alpha(0.7),
+                rim_end: Color::WHITE.alpha(0.7 * 0.3),
+                shadow_scale: 1.0,
+                smoked: false,
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
                 bad: rgb(0xdc2626),
             }
         }
+    }
+}
+
+impl Palette {
+    /// Dark smoked glass for the bar alone: fill rgba(12, 14, 18, 0.35), a hairline white
+    /// edge brighter along the top, white text with the secondary at 65%, a softer shadow.
+    /// The accent and the inner colours stay, so badges and highlights keep their meaning.
+    pub fn smoked(mut self) -> Self {
+        let fill = Color { r: 12.0 / 255.0, g: 14.0 / 255.0, b: 18.0 / 255.0, a: 0.35 };
+        self.dark = true;
+        self.text = Color::WHITE;
+        self.dim = Color::WHITE.alpha(0.65);
+        self.faint = Color::WHITE.alpha(0.42);
+        self.tint = (fill, fill);
+        self.solid = fill.alpha(1.0);
+        self.rim = Color::WHITE.alpha(0.22);
+        self.rim_end = Color::WHITE.alpha(0.16);
+        self.shadow_scale = 0.55;
+        self.smoked = true;
+        self
+    }
+    /// No glass at all: for an island standing on the one joined bar behind it.
+    pub fn clear(mut self) -> Self {
+        let none = Color::BLACK.alpha(0.0);
+        self.tint = (none, none);
+        self.solid = none;
+        self.rim = none;
+        self.rim_end = none;
+        self.shadow_scale = 0.0;
+        self.smoked = false;
+        self
     }
 }
 
@@ -232,6 +275,18 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn smoked_glass_is_the_reference_surface() {
+        let p = Palette::new(false, rgb(0x336699), 0.62).smoked();
+        assert!(p.dark && p.smoked);
+        assert_eq!(p.text, Color::WHITE);
+        assert_eq!(p.dim.a, 0.65);
+        assert_eq!((p.tint.0.r, p.tint.0.g, p.tint.0.b, p.tint.0.a), (12.0 / 255.0, 14.0 / 255.0, 18.0 / 255.0, 0.35));
+        assert_eq!(p.tint.0, p.tint.1);
+        assert_eq!((p.rim.a, p.rim_end.a), (0.22, 0.16));
+        let c = p.clear();
+        assert_eq!((c.tint.0.a, c.rim.a, c.shadow_scale), (0.0, 0.0, 0.0));
     }
     #[test]
     fn text_is_readable_on_every_accent() {

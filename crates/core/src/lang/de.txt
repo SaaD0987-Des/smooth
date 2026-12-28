@@ -614,3 +614,7 @@ Widgets = Widgets
 Window previews on hover = Window previews on hover
 Your public contributions = Your public contributions
 {} removed = {} removed
+Smoked glass = Smoked glass
+Dark smoked glass on the bar alone = Dark smoked glass on the bar alone
+One bar = One bar
+All widgets on one piece of glass, with thin dividers = All widgets on one piece of glass, with thin dividers

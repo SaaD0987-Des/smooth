@@ -7,8 +7,8 @@ use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
-use smooth_core::color::Color;
-use smooth_core::config::Edge;
+use smooth_core::color::{Color, Palette};
+use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -119,6 +119,7 @@ impl Body {
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
+                    ui.c = content_palette(cx.st, w);
                     views::body(&mut ui, w);
                     *out = ui.out;
                 })
@@ -317,6 +318,7 @@ impl Page {
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.ctx);
+            ui.c = content_palette(cx.st, w);
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
@@ -799,8 +801,24 @@ impl Page {
     }
 }
 
+/// The colours the bar itself is painted in: smoked when that switch is on, the theme's
+/// otherwise. Menus, panels and settings are not the bar and keep the theme either way.
+fn bar_palette(st: &State) -> Palette {
+    if st.cfg.look.smoked_glass { st.pal.smoked() } else { st.pal }
+}
+fn content_palette(st: &State, w: &What) -> Palette {
+    match w {
+        What::Island(_) | What::JoinedBar(_) => bar_palette(st),
+        _ => st.pal,
+    }
+}
+
 pub struct Surface {
     pub what: What,
+    /// Standing on the one joined bar, so this island brings no glass of its own.
+    pub joined: bool,
+    /// The glass as last styled, so it is restyled only when the look actually changes.
+    styled: Option<(bool, bool, bool)>,
     key: views::Key,
     /// The list under the chrome changed since anyone asked: places have new numbers.
     pub swapped: bool,
@@ -818,9 +836,9 @@ impl Surface {
         if matches!(what, What::Menu(_)) {
             glass.over()?;
         }
-        glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), joined: false, styled: None, key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        s.apply_style(cx, style)?;
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
@@ -828,8 +846,26 @@ impl Surface {
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(&cx.st.cfg, &self.what, r.h) * cx.scale }
     }
+    /// Style the glass for what this surface is now: an island on the joined bar is clear
+    /// content on the glass behind it, the joined bar and a lone island carry the bar's
+    /// colours, and everything else keeps the theme.
+    fn apply_style(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
+        let on_bar = matches!(self.what, What::Island(i) if i != Island::ShowDesktop);
+        let key = (self.joined && on_bar, cx.st.cfg.look.smoked_glass, matches!(self.what, What::Island(_) | What::JoinedBar(_)));
+        if self.styled == Some(key) {
+            return Ok(());
+        }
+        self.styled = Some(key);
+        if key.0 {
+            self.glass.style(&style.flat(), &cx.st.pal.clear())
+        } else if key.2 {
+            self.glass.style(style, &bar_palette(cx.st))
+        } else {
+            self.glass.style(style, &cx.st.pal)
+        }
+    }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
-    pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
+    pub fn update(&mut self, cx: &Cx, style: &GlassStyle, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
@@ -837,6 +873,7 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        self.apply_style(cx, style)?;
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -879,7 +916,8 @@ impl Surface {
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
-        self.glass.style(style, &cx.st.pal)?;
+        self.styled = None;
+        self.apply_style(cx, style)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

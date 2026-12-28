@@ -68,6 +68,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
         What::Undo(i) => tr("{} removed").replace("{}", settings::island_name(*i)),
+        What::JoinedBar(_) => String::new(),
     }
 }
 
@@ -78,7 +79,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
-        What::Island(I::ShowDesktop) => 0,
+        What::Island(I::ShowDesktop) | What::JoinedBar(_) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -161,6 +162,7 @@ pub fn key(st: &State, w: &What) -> Key {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
+        What::JoinedBar(_) => (0.0, 0.0),
         What::Home => home::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
@@ -194,7 +196,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// Corner radius of the glass. The islands and the undo pop follow the chosen radius.
 pub fn radius(cfg: &Config, w: &What, h: f32) -> f32 {
     match w {
-        What::Island(_) | What::Undo(_) => cfg.bar.corner_radius.min(h / 2.0),
+        What::Island(_) | What::Undo(_) | What::JoinedBar(_) => cfg.bar.corner_radius.min(h / 2.0),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
@@ -206,6 +208,14 @@ pub fn radius(cfg: &Config, w: &What, h: f32) -> f32 {
 pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
+        What::JoinedBar(dividers) => {
+            // Thin dividers on the one piece of glass; no spots of its own, so every click
+            // and right-click still lands on the island that stands there.
+            let a = ui.p.area();
+            for x in dividers {
+                ui.p.fill(smooth_core::rect(*x, 10.0, 1.0, (a.h - 20.0).max(1.0)), 0.5, ui.c.rim.alpha(0.6));
+            }
+        }
         What::Home => home::draw(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),

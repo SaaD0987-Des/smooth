@@ -157,6 +157,8 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
+    /// The one joined bar behind the islands, when that switch is on.
+    joined: Vec<(Surface, Carrier)>,
     pop: Option<Surface>,
     undo: Option<Surface>,
     sheet: Option<Surface>,
@@ -226,6 +228,7 @@ impl Overlay {
             strip_at: None,
             bar: vec![],
             carriers: vec![],
+            joined: vec![],
             pop: None,
             undo: None,
             sheet: None,
@@ -280,7 +283,8 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.undo, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        let floating = [&mut self.pop, &mut self.undo, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo];
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain(self.joined.iter_mut().map(|j| &mut j.0)).chain(floating.into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -346,6 +350,8 @@ impl Overlay {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
         }
+        // The joined bar stands where the islands rest, even while one is held above its place.
+        let joined_runs = if st.cfg.bar.one_bar && self.side == Side::Here { layout::joined_runs(&places, grown.map(|g| g.0)) } else { vec![] };
         if let Some((i, x, grip)) = shown.held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 // It hangs on the pointer where it was taken hold of; its place in the row
@@ -356,6 +362,7 @@ impl Overlay {
         let bottom = st.cfg.bar.edge == Edge::Bottom;
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let style = self.style.clone();
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
@@ -374,7 +381,8 @@ impl Overlay {
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
-                    s.update(&cx, &what, *r, dirty, spring)?;
+                    s.joined = st.cfg.bar.one_bar && self.side == Side::Here && matches!(what, What::Island(_)) && shown.held.is_none_or(|h| h.0 != *i);
+                    s.update(&cx, &style, &what, *r, dirty, spring)?;
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -389,7 +397,9 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    let mut s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    s.joined = st.cfg.bar.one_bar && self.side == Side::Here && matches!(what, What::Island(_));
+                    s.update(&cx, &style, &what, *r, dirty, None)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -409,6 +419,27 @@ impl Overlay {
             self.leaving.push((s, c));
         }
 
+        // Bring the joined glass behind the islands in line: one surface per run, under them all.
+        {
+            let mut old_joined = std::mem::take(&mut self.joined);
+            for (r, dividers) in &joined_runs {
+                let what = What::JoinedBar(dividers.clone());
+                if let Some((mut s, c)) = (!old_joined.is_empty()).then(|| old_joined.remove(0)) {
+                    s.update(&cx, &style, &what, *r, dirty, motion.follow())?;
+                    self.joined.push((s, c));
+                } else {
+                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    let c = Carrier::new(&self.gfx, &s.glass)?;
+                    self.bars.Children()?.InsertAtBottom(&c.visual)?;
+                    s.glass.show()?;
+                    self.joined.push((s, c));
+                }
+            }
+            for (mut s, c) in old_joined {
+                s.glass.pop_out(motion.popover())?;
+                self.leaving.push((s, Some(c)));
+            }
+        }
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
         }
@@ -444,7 +475,7 @@ impl Overlay {
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
+                    s.update(&cx, &style, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
@@ -495,7 +526,7 @@ impl Overlay {
         let size = (self.m.w as f32, self.m.h as f32);
         let card = cargo.and_then(|c| Some((What::Carried(c.win), self.card(c)?)));
         match (self.cargo.as_mut(), &card) {
-            (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None)?,
+            (Some(s), Some((what, r))) => s.update(&cx, &self.style.clone(), what, *r, dirty, None)?,
             (None, Some((what, r))) => {
                 // At once: it takes the place of what the pointer was on.
                 let s = Surface::new(&cx, &self.style, size, what, *r, (0.0, 0.0))?;
@@ -781,6 +812,17 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        // The joined glass goes with the islands, as one piece.
+        if (side == Side::Here) != (was == Side::Here) {
+            let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
+            for (_, c) in &self.joined {
+                let _ = if side == Side::Here {
+                    c.enter(Away { x: 0.0, y: dy, scale: 0.72 }, motion.emerge(0.0), Duration::ZERO, motion.content_out())
+                } else {
+                    c.leave(Away { x: 0.0, y: dy, scale: 0.72 }, motion.sink(), Duration::ZERO, motion.popover())
+                };
+            }
+        }
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
@@ -901,7 +943,8 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.undo, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        let floating = [&mut self.pop, &mut self.undo, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo];
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain(self.joined.iter_mut().map(|j| &mut j.0)).chain(floating.into_iter().flatten()) {
             soon(s.tick(now));
         }
         self.leaving.retain_mut(|(s, c)| {
