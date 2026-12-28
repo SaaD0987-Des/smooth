@@ -435,7 +435,7 @@ impl Overlay {
                     self.joined.push((s, c));
                 }
             }
-            for (mut s, c) in old_joined {
+            for (s, c) in old_joined {
                 s.glass.pop_out(motion.popover())?;
                 self.leaving.push((s, Some(c)));
             }
