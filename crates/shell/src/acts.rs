@@ -33,6 +33,8 @@ impl App {
         }
     }
     pub fn act(&mut self, a: Act, at: At) {
+        // A sub menu of a widget, and the way back from it, open where the menu before them was.
+        let place = self.shown.menu.as_ref().filter(|_| at.slot == Slot::Menu).map(|p| (p.from.x, p.from.y));
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
             self.close_menu();
@@ -44,7 +46,8 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
+                let (x, y) = place.filter(|_| matches!(m, Menu::Widget(_) | Menu::Part(..))).unwrap_or((at.x, at.y));
+                self.open_menu(What::Menu(m), at.monitor, x, y)
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),

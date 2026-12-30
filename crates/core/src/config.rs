@@ -57,6 +57,20 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// How much a widget with a ring shows.
+    GaugeLook { Full, Number, Ring }
+);
+choice!(NetworkLook { Both, Download, Upload });
+choice!(
+    /// What the GitHub widget shows: today's number and the last seven days, or one of them.
+    GithubLook { Full, Number, Week }
+);
+choice!(
+    /// Whether the screen time stands next to the apps it was spent in.
+    TimeLook { Full, Time }
+);
+
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -136,6 +150,19 @@ impl Island {
     pub fn priority(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
+    /// Whether what it shows can be made smaller and larger.
+    pub fn sizable(self) -> bool {
+        matches!(self, Island::Status | Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Ai | Island::Github | Island::ScreenTime)
+    }
+}
+
+/// Where an island goes, among those that are on the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shift {
+    Left,
+    Right,
+    Start,
+    End,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -144,6 +171,7 @@ pub struct Config {
     pub general: General,
     pub look: Look,
     pub bar: Bar,
+    pub widgets: Widgets,
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
@@ -329,6 +357,20 @@ impl Bar {
         self.order = Self::DEFAULT_ORDER.to_vec();
     }
 
+    /// Move an island among those on the bar. The switched-off ones between them keep their places.
+    pub fn shift(&mut self, i: Island, to: Shift) {
+        let row: Vec<usize> = (0..self.order.len()).filter(|n| self.shown(self.order[*n])).collect();
+        let Some(at) = row.iter().position(|n| self.order[*n] == i) else { return };
+        let goal = match to {
+            Shift::Left => at.saturating_sub(1),
+            Shift::Right => (at + 1).min(row.len() - 1),
+            Shift::Start => 0,
+            Shift::End => row.len() - 1,
+        };
+        self.order.remove(row[at]);
+        self.order.insert(row[goal], i);
+    }
+
     /// When app names are shown, from `app_names` if it was chosen, else from the older `labels`.
     pub fn names(&self) -> AppNames {
         match self.app_names {
@@ -360,6 +402,61 @@ impl Bar {
                 let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
                 self.order.insert(at, Island::Tray);
             }
+        }
+    }
+}
+
+/// What was chosen about single widgets.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Widgets {
+    /// Those that are smaller or larger than usual.
+    pub small: Vec<Island>,
+    pub large: Vec<Island>,
+    /// Those a click on which goes to Windows or the web instead of opening their panel.
+    pub direct: Vec<Island>,
+    pub memory: GaugeLook,
+    pub cpu: GaugeLook,
+    pub disk: GaugeLook,
+    pub network: NetworkLook,
+    pub github: GithubLook,
+    pub screen_time: TimeLook,
+}
+
+impl Widgets {
+    pub fn size(&self, i: Island) -> Size {
+        if !i.sizable() {
+            Size::Normal
+        } else if self.small.contains(&i) {
+            Size::Small
+        } else if self.large.contains(&i) {
+            Size::Large
+        } else {
+            Size::Normal
+        }
+    }
+    pub fn set_size(&mut self, i: Island, s: Size) {
+        self.small.retain(|x| *x != i);
+        self.large.retain(|x| *x != i);
+        match s {
+            Size::Small => self.small.push(i),
+            Size::Normal => {}
+            Size::Large | Size::Larger => self.large.push(i),
+        }
+    }
+    pub fn set_direct(&mut self, i: Island, on: bool) {
+        self.direct.retain(|x| *x != i);
+        if on {
+            self.direct.push(i);
+        }
+    }
+    /// Whether it is a ring without any words.
+    pub fn only_ring(&self, i: Island) -> bool {
+        match i {
+            Island::Memory => self.memory == GaugeLook::Ring,
+            Island::Cpu => self.cpu == GaugeLook::Ring,
+            Island::Disk => self.disk == GaugeLook::Ring,
+            _ => false,
         }
     }
 }
@@ -584,6 +681,7 @@ impl Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
             bar: section(&t, "bar"),
+            widgets: section(&t, "widgets"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
@@ -665,6 +763,12 @@ impl Config {
         self.look.liquid_tint = part(self.look.liquid_tint, Look::LIQUID_TINT_MAX, Look::LIQUID_TINT_DEFAULT);
         // A file that asks for both kinds of glass gets the clear one.
         self.look.smoked_glass &= !self.look.liquid_glass;
+        let w = &mut self.widgets;
+        for list in [&mut w.small, &mut w.large, &mut w.direct] {
+            list.sort_unstable();
+            list.dedup();
+        }
+        w.large.retain(|i| !w.small.contains(i));
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         self.bar.corner_radius = if self.bar.corner_radius.is_finite() { self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round() } else { Bar::CORNER_RADIUS_DEFAULT };
         self.bar.height = if self.bar.height.is_finite() { self.bar.height.clamp(Bar::HEIGHT_MIN, Bar::HEIGHT_MAX).round() } else { Bar::HEIGHT_DEFAULT };
@@ -929,6 +1033,40 @@ mod tests {
         assert_eq!((c.look.liquid_bend, c.look.liquid_frost, c.look.liquid_tint), (1.0, 0.0, 0.6));
         c.reset_taskbar_settings();
         assert!(!c.look.liquid_glass);
+    }
+    #[test]
+    fn an_island_moves_past_those_on_the_bar() {
+        let mut bar = Bar::default();
+        bar.set_shown(Island::Disk, false);
+        bar.shift(Island::Memory, Shift::Left);
+        assert_eq!(bar.order[..5], [Island::Apps, Island::Memory, Island::Pill, Island::Disk, Island::Cpu]);
+        bar.shift(Island::Memory, Shift::End);
+        assert_eq!(bar.order[..7], [Island::Apps, Island::Pill, Island::Disk, Island::Cpu, Island::Status, Island::Ai, Island::Memory]);
+        let before = bar.order.clone();
+        bar.shift(Island::Memory, Shift::Right);
+        assert_eq!(bar.order, before, "it is the last one already");
+        bar.shift(Island::Disk, Shift::Start);
+        assert_eq!(bar.order, before, "one that is off does not move");
+        bar.shift(Island::Memory, Shift::Start);
+        assert_eq!(bar.order[0], Island::Memory);
+    }
+
+    #[test]
+    fn widget_choices_are_kept() {
+        let mut c = Config::default();
+        assert_eq!(c.widgets.size(Island::Cpu), Size::Normal);
+        c.widgets.set_size(Island::Cpu, Size::Small);
+        c.widgets.set_size(Island::Cpu, Size::Large);
+        c.widgets.set_size(Island::Pill, Size::Large);
+        assert_eq!((c.widgets.size(Island::Cpu), c.widgets.size(Island::Pill)), (Size::Large, Size::Normal));
+        c.widgets.set_direct(Island::Cpu, true);
+        c.widgets.memory = GaugeLook::Ring;
+        c.widgets.network = NetworkLook::Download;
+        c.repair();
+        assert!(c.widgets.only_ring(Island::Memory) && !c.widgets.only_ring(Island::Cpu));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let c = Config::parse("[widgets]\nsmall = [\"cpu\", \"cpu\"]\nlarge = [\"cpu\", \"disk\"]\nmemory = \"huge\"\n");
+        assert_eq!((c.widgets.small, c.widgets.large, c.widgets.memory), (vec![Island::Cpu], vec![Island::Disk], GaugeLook::Full));
     }
     #[test]
     fn resetting_the_taskbar_settings_keeps_ones_own_choices() {

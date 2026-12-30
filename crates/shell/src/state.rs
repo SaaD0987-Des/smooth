@@ -70,12 +70,24 @@ pub enum Menu {
     File(String),
     /// One island of the bar: remove it, or open its settings.
     Widget(Island),
+    /// One part of what can be chosen about it.
+    Part(Island, Part),
     Power,
     /// The languages to choose from.
     Language,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+}
+
+/// What can be chosen about a widget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Look,
+    Size,
+    Show,
+    Click,
+    Move,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
