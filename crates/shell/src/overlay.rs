@@ -148,6 +148,8 @@ pub struct Overlay {
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
+    /// The sharp picture behind the clear glass of the bar.
+    clear_wall: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
@@ -220,6 +222,7 @@ impl Overlay {
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
+            clear_wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -268,7 +271,8 @@ impl Overlay {
     }
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
-    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+    /// `clear`: the sharp strip for the bar alone, and where it begins.
+    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, clear: Option<&(f32, Rc<Bitmap>)>) -> Result<()> {
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some(b) => {
@@ -282,6 +286,14 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        self.clear_wall = None;
+        if let Some((y, b)) = clear {
+            let l = self.gfx.layer()?;
+            l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+            l.stretch()?;
+            self.style.clear = Some(Backdrop::Strip(l.brush().cast()?, *y, b.h as f32));
+            self.clear_wall = Some(l);
+        }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let floating = [&mut self.pop, &mut self.undo, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo];
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain(self.joined.iter_mut().map(|j| &mut j.0)).chain(floating.into_iter().flatten()) {
@@ -320,6 +332,15 @@ impl Overlay {
             Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
         }
+    }
+    /// Where the glass of the bar begins and ends, in pixels from the top of the monitor.
+    pub fn band(&self, st: &State) -> (f32, f32) {
+        let bar = &st.cfg.bar;
+        // One bar is as tall as the pill; separate islands stand in the middle of that height.
+        let high = if bar.one_bar { bar.pill_height() } else { bar.island_height() };
+        let line = layout::MARGIN + bar.pill_height() / 2.0;
+        let line = if bar.edge == Edge::Bottom { self.ctx.h - line } else { line };
+        ((line - high / 2.0) * self.scale, (line + high / 2.0) * self.scale)
     }
     pub fn forget_strip(&mut self) {
         self.strip = None;

@@ -65,6 +65,8 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// Sharp strips of the desktop for the clear glass of the bar: the screen, where the strip begins, the picture.
+    Clear(Vec<(isize, f32, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -528,6 +530,84 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
     });
 }
 
+/// A screen whose bar is clear glass. Everything but the last two is in its pixels.
+pub struct ClearAsk {
+    pub id: isize,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    /// Where the bar begins and ends, from the top of the screen.
+    pub top: f32,
+    pub bottom: f32,
+    /// How much more is needed above and below it.
+    pub room: f32,
+    /// How far the edges bend, 0 to 1.
+    pub bend: f32,
+    /// The radius of the blur, 0 for none.
+    pub frost: usize,
+}
+
+static CLEAR: AtomicU64 = AtomicU64::new(0);
+/// The part of the wallpaper behind the bar, sharp, and bent where the edge of the glass is.
+pub fn clear_glass(link: &Link, screens: Vec<ClearAsk>) {
+    let link = link.clone();
+    let turn = CLEAR.fetch_add(1, SeqCst) + 1;
+    thread("clear glass", move || {
+        // Something may have changed in the meantime; then a newer job is at work.
+        let current = || CLEAR.load(SeqCst) == turn;
+        let mut made = vec![];
+        for s in screens {
+            if !current() {
+                return;
+            }
+            let whole = os::wallpaper::pixels(&os::wallpaper::current(s.x + s.w / 2, s.y + s.h / 2), s.w.max(1) as u32, s.h.max(1) as u32);
+            let (from, mut p) = rows(&whole, s.top - s.room, s.bottom + s.room);
+            drop(whole);
+            p.blur(s.frost);
+            made.push((s.id, from, bend(&p, s.top - from, s.bottom - from, s.bend)));
+        }
+        if current() {
+            link.send(Msg::Clear(made));
+        }
+    });
+}
+/// The rows of a picture between two heights, and where they begin.
+fn rows(p: &Pixels, top: f32, bottom: f32) -> (f32, Pixels) {
+    let row = p.w as usize * 4;
+    let from = (top.max(0.0) as usize).min(p.h as usize);
+    let to = (bottom.max(0.0).ceil() as usize).clamp(from, p.h as usize);
+    (from as f32, Pixels { w: p.w, h: (to - from) as u32, bgra: p.bgra[from * row..to * row].to_vec() })
+}
+/// How much of the height of the bar bends at each edge.
+const LENS: f32 = 0.34;
+/// Squeeze the rows along both edges of a bar between `top` and `bottom`, as a thick edge of glass
+/// does. Everything else stays.
+fn bend(p: &Pixels, top: f32, bottom: f32, force: f32) -> Pixels {
+    let mut out = p.clone();
+    let rim = (bottom - top) * LENS;
+    if rim < 1.0 || force <= 0.0 {
+        return out;
+    }
+    let row = p.w as usize * 4;
+    let last = p.h as f32 - 1.0;
+    for y in 0..p.h as usize {
+        let at = y as f32 + 0.5;
+        let (above, below) = (at - top, bottom - at);
+        let near = above.min(below);
+        if !(0.0..rim).contains(&near) {
+            continue;
+        }
+        let pull = (1.0 - near / rim).powi(2) * rim * 1.7 * force;
+        let from = if above < below { at - pull } else { at + pull };
+        // Past the edge of the picture it is mirrored.
+        let from = if from > last { 2.0 * last - from } else { from.abs() };
+        let from = (from.max(0.0) as usize).min(p.h as usize - 1);
+        out.bgra[y * row..(y + 1) * row].copy_from_slice(&p.bgra[from * row..(from + 1) * row]);
+    }
+    out
+}
+
 /// Let the user choose a picture for an app.
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
@@ -536,4 +616,29 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Every row has its own value, which tells where a row was taken from.
+    fn ladder() -> Pixels {
+        Pixels { w: 2, h: 100, bgra: (0..100u8).flat_map(|y| [y; 8]).collect() }
+    }
+    #[test]
+    fn the_lens_bends_only_the_edge_of_the_bar() {
+        let p = ladder();
+        let b = bend(&p, 60.0, 90.0, 0.7);
+        let row = |y: usize| b.bgra[y * 8];
+        assert_eq!((row(10), row(59), row(75), row(95)), (10, 59, 75, 95));
+        assert!(row(60) < 60 && row(89) > 89);
+        assert_eq!((b.w, b.h, b.bgra.len()), (2, 100, p.bgra.len()));
+        assert_eq!(bend(&p, 60.0, 90.0, 0.0), p);
+    }
+    #[test]
+    fn only_the_rows_behind_the_bar_are_kept() {
+        let (from, s) = rows(&ladder(), 40.2, 50.1);
+        assert_eq!((from, s.h, s.bgra[0], s.bgra.len()), (40.0, 11, 40, 88));
+        assert_eq!(rows(&ladder(), -5.0, 200.0), (0.0, ladder()));
+    }
 }

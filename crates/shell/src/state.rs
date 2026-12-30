@@ -138,6 +138,9 @@ pub enum Slide {
     BarHeight,
     InnerGap,
     IconSpacing,
+    LiquidBend,
+    LiquidFrost,
+    LiquidTint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

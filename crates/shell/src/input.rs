@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Bar, Island, Look};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -624,6 +624,9 @@ impl App {
             Slide::BarHeight => self.set(|c| c.bar.height = (32.0 + 32.0 * v).round()),
             Slide::InnerGap => self.set(|c| c.bar.inner_gap = (16.0 * v).round()),
             Slide::IconSpacing => self.set(|c| c.bar.icon_spacing = (20.0 * v).round()),
+            Slide::LiquidBend => self.set(|c| c.look.liquid_bend = (v * 100.0).round() / 100.0),
+            Slide::LiquidFrost => self.set(|c| c.look.liquid_frost = (v * 100.0).round() / 100.0),
+            Slide::LiquidTint => self.set(|c| c.look.liquid_tint = (Look::LIQUID_TINT_MAX * v * 100.0).round() / 100.0),
         }
     }
     fn slide_end(&mut self, s: &Slide) {

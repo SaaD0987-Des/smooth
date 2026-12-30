@@ -189,6 +189,31 @@ pub struct Look {
     pub album_colour: bool,
     /// Dark smoked glass on the bar alone; menus and settings keep the theme.
     pub smoked_glass: bool,
+    /// Clear glass on the bar alone, over a sharp picture of the wallpaper. Never together with the smoked one.
+    pub liquid_glass: bool,
+    /// How far its upper and lower edge bend the picture, 0 to 1.
+    pub liquid_bend: f32,
+    /// How blurred the picture is, 0 (sharp) to 1.
+    pub liquid_frost: f32,
+    /// How dark the glass is, 0 to 0.6.
+    pub liquid_tint: f32,
+}
+
+impl Look {
+    pub const LIQUID_BEND_DEFAULT: f32 = 0.7;
+    pub const LIQUID_FROST_DEFAULT: f32 = 0.0;
+    pub const LIQUID_TINT_DEFAULT: f32 = 0.16;
+    pub const LIQUID_TINT_MAX: f32 = 0.6;
+
+    /// The bar is made of one kind of glass at a time, so switching one on switches the other off.
+    pub fn flip_smoked(&mut self) {
+        self.smoked_glass ^= true;
+        self.liquid_glass &= !self.smoked_glass;
+    }
+    pub fn flip_liquid(&mut self) {
+        self.liquid_glass ^= true;
+        self.smoked_glass &= !self.liquid_glass;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -445,6 +470,10 @@ impl Default for Look {
             marquee: true,
             album_colour: true,
             smoked_glass: false,
+            liquid_glass: false,
+            liquid_bend: Self::LIQUID_BEND_DEFAULT,
+            liquid_frost: Self::LIQUID_FROST_DEFAULT,
+            liquid_tint: Self::LIQUID_TINT_DEFAULT,
         }
     }
 }
@@ -630,6 +659,12 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        let part = |v: f32, most: f32, usual: f32| if v.is_finite() { v.clamp(0.0, most) } else { usual };
+        self.look.liquid_bend = part(self.look.liquid_bend, 1.0, Look::LIQUID_BEND_DEFAULT);
+        self.look.liquid_frost = part(self.look.liquid_frost, 1.0, Look::LIQUID_FROST_DEFAULT);
+        self.look.liquid_tint = part(self.look.liquid_tint, Look::LIQUID_TINT_MAX, Look::LIQUID_TINT_DEFAULT);
+        // A file that asks for both kinds of glass gets the clear one.
+        self.look.smoked_glass &= !self.look.liquid_glass;
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         self.bar.corner_radius = if self.bar.corner_radius.is_finite() { self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round() } else { Bar::CORNER_RADIUS_DEFAULT };
         self.bar.height = if self.bar.height.is_finite() { self.bar.height.clamp(Bar::HEIGHT_MIN, Bar::HEIGHT_MAX).round() } else { Bar::HEIGHT_DEFAULT };
@@ -876,6 +911,24 @@ mod tests {
         assert!(!c.look.smoked_glass && !c.bar.one_bar);
         let c = Config::parse("[look]\nsmoked_glass = true\n[bar]\norder_version = 1\none_bar = true\n");
         assert!(c.look.smoked_glass && c.bar.one_bar);
+    }
+    #[test]
+    fn the_bar_has_one_kind_of_glass_at_a_time() {
+        let mut c = Config::parse("[look]\nsmoked_glass = true\n");
+        assert!(c.look.smoked_glass && !c.look.liquid_glass);
+        assert_eq!((c.look.liquid_bend, c.look.liquid_frost, c.look.liquid_tint), (0.7, 0.0, 0.16));
+        c.look.flip_liquid();
+        assert!(c.look.liquid_glass && !c.look.smoked_glass);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.look.flip_smoked();
+        assert!(c.look.smoked_glass && !c.look.liquid_glass);
+        c.look.flip_smoked();
+        assert!(!c.look.smoked_glass && !c.look.liquid_glass);
+        let mut c = Config::parse("[look]\nsmoked_glass = true\nliquid_glass = true\nliquid_bend = 9.0\nliquid_frost = -1.0\nliquid_tint = 1.0\n");
+        assert!(c.look.liquid_glass && !c.look.smoked_glass);
+        assert_eq!((c.look.liquid_bend, c.look.liquid_frost, c.look.liquid_tint), (1.0, 0.0, 0.6));
+        c.reset_taskbar_settings();
+        assert!(!c.look.liquid_glass);
     }
     #[test]
     fn resetting_the_taskbar_settings_keeps_ones_own_choices() {

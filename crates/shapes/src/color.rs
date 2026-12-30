@@ -235,6 +235,22 @@ impl Palette {
         self.smoked = true;
         self
     }
+    /// Clear glass for the bar alone: fill rgba(8, 10, 14) as strong as `tint`, a bright white edge,
+    /// white text with the secondary at 72%, a softer shadow.
+    pub fn liquid(mut self, tint: f32) -> Self {
+        let fill = Color { r: 8.0 / 255.0, g: 10.0 / 255.0, b: 14.0 / 255.0, a: tint };
+        self.dark = true;
+        self.text = Color::WHITE;
+        self.dim = Color::WHITE.alpha(0.72);
+        self.faint = Color::WHITE.alpha(0.5);
+        self.tint = (fill, fill);
+        self.solid = fill.alpha(1.0);
+        self.rim = Color::WHITE.alpha(0.55);
+        self.rim_end = Color::WHITE.alpha(0.3);
+        self.shadow_scale = 0.55;
+        self.smoked = false;
+        self
+    }
     /// No glass at all: for an island standing on the one joined bar behind it.
     pub fn clear(mut self) -> Self {
         let none = Color::BLACK.alpha(0.0);
@@ -287,6 +303,15 @@ mod tests {
         assert_eq!((p.rim.a, p.rim_end.a), (0.22, 0.16));
         let c = p.clear();
         assert_eq!((c.tint.0.a, c.rim.a, c.shadow_scale), (0.0, 0.0, 0.0));
+    }
+    #[test]
+    fn liquid_glass_is_the_reference_surface() {
+        let p = Palette::new(true, rgb(0x336699), 0.62).liquid(0.16);
+        assert!(p.dark && !p.smoked);
+        assert_eq!((p.text, p.dim.a), (Color::WHITE, 0.72));
+        assert_eq!((p.tint.0.r, p.tint.0.g, p.tint.0.b, p.tint.0.a), (8.0 / 255.0, 10.0 / 255.0, 14.0 / 255.0, 0.16));
+        assert_eq!(p.tint.0, p.tint.1);
+        assert_eq!((p.rim.a, p.rim_end.a, p.solid.a), (0.55, 0.3, 1.0));
     }
     #[test]
     fn text_is_readable_on_every_accent() {
