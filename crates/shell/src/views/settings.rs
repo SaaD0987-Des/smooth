@@ -1,5 +1,6 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
+use super::gallery;
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
@@ -190,10 +191,9 @@ impl List<'_, '_, '_> {
             self.ui.right(&words, rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
         }
     }
-    /// One widget: drag by the grip on the left, switch it on or off on the right.
-    fn widget_row(&mut self, i: Island, on: bool, last: bool) {
-        let title = island_name(i);
-        let sub = if on && last { tr("At least one widget stays on the bar") } else { island_sub(i) };
+    /// One widget of the bar: drag it by the grip on the left; on the right is what can be changed.
+    fn widget_row(&mut self, i: Island) {
+        let (title, sub) = (island_name(i), island_sub(i));
         let r = self.a.cut_top(62.0).inset(0.0, 3.0);
         if self.dry {
             return;
@@ -212,9 +212,8 @@ impl List<'_, '_, '_> {
         let q = rect(r.x + 44.0, r.y, r.w - 44.0 - 44.0 - ROW_PAD - 14.0, r.h);
         self.ui.text(title, rect(q.x, q.y + 9.0, q.w, 20.0), 13.5, 400, c.text);
         self.ui.text(sub, rect(q.x, q.y + 29.0, q.w, 18.0), 12.0, 400, c.faint);
-        let act = if on && last { Act::None } else { Act::Set(Rc::new(move |c: &mut Config| c.bar.set_shown(i, !on))) };
-        self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
-        // Added after the toggle, so the handle wins the left 44 px.
+        let more = rect(r.right() - ROW_PAD - 32.0, r.cy() - 16.0, 32.0, 32.0);
+        self.ui.icon_button(more, g::MORE, tr("Options"), Act::Open(What::Menu(Menu::Widget(i)))).detail = title.into();
         let handle = rect(r.x, r.y, 44.0, r.h);
         self.ui.spot(handle, title, ROW_RADIUS, Act::None).drag_island = Some(i);
     }
@@ -394,11 +393,12 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Widgets => {
-            l.section(tr("On the bar"));
+            let h = gallery::draw(l.ui, l.a, l.dry);
+            l.a.cut_top(h);
+            l.section(tr("Order on the bar"));
             l.note(tr("Drag to reorder. This order is the bar order, on both screens."));
-            let enabled = cfg.bar.order.iter().filter(|i| cfg.bar.shown(**i)).count();
-            for i in cfg.bar.order.iter().copied() {
-                l.widget_row(i, cfg.bar.shown(i), enabled <= 1);
+            for i in cfg.bar.order.iter().copied().filter(|i| cfg.bar.shown(*i)) {
+                l.widget_row(i);
             }
             l.button(tr("Reset widget order"), "", tr("Reset"), Act::Set(Rc::new(|c: &mut Config| c.bar.reset_order())));
             l.note(tr("Removed widgets keep their place and come back where they were."));

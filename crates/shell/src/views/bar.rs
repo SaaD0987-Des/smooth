@@ -2,7 +2,7 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_compose::Align;
+use smooth_compose::{Align, Painter};
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, AppNames, Count, Detail, DiskShows, GaugeLook, GithubLook, Island, NetworkLook, TimeLook};
@@ -98,6 +98,34 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.alt = Act::Open(What::Menu(Menu::Widget(i)));
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, k: st.cfg.widgets.size(i).factor() }, st, ctx, i);
+}
+
+/// The island as a picture: painted by the same code, but nothing in it can be clicked and nothing moves.
+pub fn still(p: &mut Painter, st: &State, ctx: Ctx, i: Island, c: Palette) {
+    let (sh, h) = (p.shared(), p.area().h);
+    let mut ui = Ui::new(p, st, ctx);
+    ui.c = c;
+    island(&mut Flow { ui: Some(&mut ui), sh, c, x: 0.0, h, k: st.cfg.widgets.size(i).factor() }, st, ctx, i);
+    let out = ui.out;
+    for s in &out.sprites {
+        draw_sprite(p, &c, &s.draw, s.r);
+    }
+    if let Some((r, col)) = out.wave {
+        for (n, v) in [0.45, 0.8, 1.0, 0.6, 0.3].into_iter().enumerate() {
+            p.fill(rect(r.x + n as f32 * 5.6, r.cy() - r.h * v / 2.0, 3.4, r.h * v), 1.7, col);
+        }
+    }
+    if let Some((r, t, s)) = &out.marquee {
+        p.text(t, *r, *s);
+    }
+}
+/// Whether a widget that shows an account has one to show. The others need none.
+pub fn connected(st: &State, i: Island) -> bool {
+    match i {
+        Island::Ai => on_bar(st).next().is_some(),
+        Island::Github => !st.cfg.feeds.github.is_empty(),
+        _ => true,
+    }
 }
 
 /// What an island says, in words.

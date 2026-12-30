@@ -500,7 +500,9 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.cfg.bar.shown(*i));
+        // The gallery shows all of them, on the bar or not.
+        let gallery = self.panel() == Some(&What::Settings(Page::Widgets));
+        let stats = gallery || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.cfg.bar.shown(*i));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -523,7 +525,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing || bar && self.st.cfg.bar.clock_seconds && self.st.cfg.bar.shown(Island::Status) {
+        } else if home && playing || (gallery || bar && self.st.cfg.bar.shown(Island::Status)) && self.st.cfg.bar.clock_seconds {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -576,9 +578,10 @@ impl App {
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
                 let disk_bar = bar && self.st.cfg.bar.shown(Island::Disk);
+                let gallery = self.panel() == Some(&What::Settings(Page::Widgets));
                 let ask = StatsAsk {
-                    disks: widget == Some(Island::Disk) || disk_bar,
-                    disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
+                    disks: widget == Some(Island::Disk) || disk_bar || gallery,
+                    disk_activity: widget == Some(Island::Disk) || (disk_bar || gallery) && self.st.cfg.bar.disk == DiskShows::Activity,
                     top: match widget {
                         Some(Island::Memory) => Some(true),
                         Some(Island::Cpu) => Some(false),
@@ -1804,6 +1807,7 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
+                self.st.drafts.insert(Field::Widgets, TextBox::default());
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));

@@ -803,7 +803,7 @@ impl Page {
 
 /// The colours the bar itself is painted in: smoked or clear when one of those switches is on,
 /// the theme's otherwise. Menus, panels and settings are not the bar and keep the theme either way.
-fn bar_palette(st: &State) -> Palette {
+pub fn bar_palette(st: &State) -> Palette {
     let look = &st.cfg.look;
     if !look.smoked_glass && !look.liquid_glass {
         return st.pal;

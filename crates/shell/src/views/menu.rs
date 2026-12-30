@@ -98,7 +98,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             use smooth_core::config::Island;
             // The last island standing cannot be taken away.
             let last = st.cfg.bar.order.iter().filter(|x| st.cfg.bar.shown(**x)).count() <= 1;
-            let remove = if last {
+            let remove = if !st.cfg.bar.shown(*island) {
+                // Asked for in the gallery, about one that is not on the bar.
+                let it = *island;
+                i(g::ADD, tr("Add to the bar"), Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.bar.set_shown(it, true))))
+            } else if last {
                 Some(Item { glyph: g::HIDE, label: tr("Remove from bar").into(), act: Act::None, bad: false, off: true })
             } else {
                 i(g::HIDE, tr("Remove from bar"), Act::RemoveWidget(*island))
