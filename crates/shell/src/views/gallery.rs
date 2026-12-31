@@ -44,7 +44,7 @@ fn shelf_of(i: Island) -> Shelf {
         Island::Player | Island::Todo | Island::Note | Island::Whatsapp | Island::Currency => Shelf::Apps,
         Island::Recent | Island::Bin | Island::Search | Island::Capture | Island::Coin => Shelf::Apps,
         Island::Ai | Island::Github | Island::Leetcode | Island::Claude | Island::Chatgpt | Island::Inbox => Shelf::Accounts,
-        i if smooth_core::services::Service::of(i).is_some() => Shelf::Accounts,
+        i if smooth_core::services::counted(i) => Shelf::Accounts,
         _ => Shelf::System,
     }
 }
@@ -96,6 +96,7 @@ fn sample(st: &State) -> State {
     s.leet = Some(smooth_core::feeds::Leet { solved: 148, easy: 80, medium: 60, hard: 8, streak: 12 });
     s.hub = Hub::On(smooth_core::feeds::Inbox { login: "ada".into(), unread: 4, pulls: 2, stars: 128 });
     s.ties = smooth_core::services::Service::ALL.map(|x| (x, Tie::On(x.sample()))).into();
+    s.opencode = Some(smooth_core::services::Service::Supabase.sample());
     s.weather = Some(Weather {
         temp: 18.0,
         feels: 17.0,

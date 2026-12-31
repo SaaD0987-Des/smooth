@@ -582,6 +582,8 @@ pub struct State {
     pub leet: Option<Leet>,
     pub hub: Hub,
     pub ties: BTreeMap<Service, Tie>,
+    /// The tokens OpenCode has used, if it is on this PC.
+    pub opencode: Option<Reading>,
     /// The service whose form for a key is open. Until it is closed nothing that is copied is kept.
     pub tying: Option<Service>,
     /// How many things are in the recycle bin, and how large they are.
@@ -686,6 +688,7 @@ impl State {
             leet: None,
             hub: Hub::Off,
             ties: Default::default(),
+            opencode: None,
             tying: None,
             bin: None,
             tab: Tab::Stash,

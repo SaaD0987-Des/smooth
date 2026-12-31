@@ -330,6 +330,13 @@ pub enum Island {
     Dub,
     Linear,
     Resend,
+    Paddle,
+    Dodo,
+    Shopify,
+    Instagram,
+    Supabase,
+    Revenue,
+    Opencode,
     Tray,
     ShowDesktop,
 }
@@ -393,6 +400,13 @@ impl Island {
         Island::Dub,
         Island::Linear,
         Island::Resend,
+        Island::Paddle,
+        Island::Dodo,
+        Island::Shopify,
+        Island::Instagram,
+        Island::Supabase,
+        Island::Revenue,
+        Island::Opencode,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -569,7 +583,7 @@ impl Bar {
     pub const ICON_SPACING_DEFAULT: f32 = 8.0;
 
     /// The order a new bar starts with, and the one a reset of the order goes back to.
-    pub const DEFAULT_ORDER: [Island; 59] = [
+    pub const DEFAULT_ORDER: [Island; 66] = [
         Island::Apps,
         Island::Pill,
         Island::Disk,
@@ -627,6 +641,13 @@ impl Bar {
         Island::Dub,
         Island::Linear,
         Island::Resend,
+        Island::Paddle,
+        Island::Dodo,
+        Island::Shopify,
+        Island::Instagram,
+        Island::Supabase,
+        Island::Revenue,
+        Island::Opencode,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -928,6 +949,10 @@ pub struct Feeds {
     pub youtube: String,
     /// The site, as `example.com`.
     pub plausible: String,
+    /// The store, as `name.myshopify.com`.
+    pub shopify: String,
+    /// The short ID of the project.
+    pub supabase: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
 }
@@ -1053,7 +1078,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), leetcode: String::new(), youtube: String::new(), plausible: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), leetcode: String::new(), youtube: String::new(), plausible: String::new(), shopify: String::new(), supabase: String::new(), calendars: vec![], clipboard: true }
     }
 }
 

@@ -286,6 +286,13 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Dub => Service::Dub.name(),
         Island::Linear => Service::Linear.name(),
         Island::Resend => Service::Resend.name(),
+        Island::Paddle => Service::Paddle.name(),
+        Island::Dodo => Service::Dodo.name(),
+        Island::Shopify => Service::Shopify.name(),
+        Island::Instagram => Service::Instagram.name(),
+        Island::Supabase => Service::Supabase.name(),
+        Island::Revenue => tr("Total revenue"),
+        Island::Opencode => "OpenCode",
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
@@ -339,13 +346,18 @@ pub(super) fn island_sub(i: Island) -> &'static str {
         Island::Chatgpt => tr("Codex limits of your ChatGPT plan"),
         Island::Inbox => tr("Unread notifications, open pull requests and stars"),
         Island::Deepseek => tr("What is left on your DeepSeek account"),
-        Island::Stripe | Island::Polar | Island::Gumroad => tr("Net revenue over the last 30 days"),
+        Island::Stripe | Island::Polar | Island::Gumroad | Island::Paddle | Island::Dodo => tr("Net revenue over the last 30 days"),
         Island::Lemon => tr("Revenue over the last 30 days"),
         Island::Youtube => tr("Subscribers of your channel"),
         Island::Plausible | Island::Datafast => tr("Visitors over the last 7 days"),
         Island::Dub => tr("Clicks on your links over the last 7 days"),
         Island::Linear => tr("Open issues assigned to you"),
         Island::Resend => tr("Emails sent over the last 7 days, and how many arrived"),
+        Island::Shopify => tr("Net sales over the last 30 days"),
+        Island::Instagram => tr("Followers of your account"),
+        Island::Supabase => tr("Requests to your project over the last 7 days"),
+        Island::Revenue => tr("What all connected shops made in the last 30 days"),
+        Island::Opencode => tr("Tokens used over the last 7 days"),
         Island::Tray => tr("Only while pinned tray icons are running"),
         Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
     }
@@ -459,6 +471,11 @@ fn wanted(s: Service) -> &'static str {
         Service::Dub => tr("A key that may read analytics, which needs a Pro plan"),
         Service::Linear => tr("A personal API key that may only read"),
         Service::Resend => tr("A key with full access, as one for sending cannot read"),
+        Service::Paddle => tr("An API key with the metrics.read permission"),
+        Service::Dodo => tr("An API key from the developer page of Dodo Payments"),
+        Service::Shopify => tr("The client ID and the secret of your app, with a colon in between"),
+        Service::Instagram => tr("A token from the app dashboard of Meta, good for 60 days"),
+        Service::Supabase => tr("A personal access token that may read analytics"),
     }
 }
 
@@ -497,6 +514,8 @@ fn service_rows(l: &mut List) {
         match s {
             Service::Youtube => l.field(tr("Your channel"), "", Field::Site(s), "@name"),
             Service::Plausible => l.field(tr("Your site"), "", Field::Site(s), "example.com"),
+            Service::Shopify => l.field(tr("Your store"), "", Field::Site(s), "name.myshopify.com"),
+            Service::Supabase => l.field(tr("Your project"), "", Field::Site(s), "abcdefghijklmnopqrst"),
             _ => {}
         }
         l.field(tr("Your key"), wanted(s), Field::Key(s), &s.hint());
@@ -859,6 +878,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("In the same way the crypto widget asks Binance, and the LeetCode widget asks leetcode.com."));
             l.note(tr("Keys of connected accounts are kept in the Credential Manager of Windows, never in the settings or the stash. The GitHub key is sent only to GitHub."));
             l.note(tr("Every other key is sent only to its own service: once when you connect it, and then while its widget is on the bar."));
+            l.note(tr("While the total revenue is on the bar, it asks every connected shop, and ExchangeRate-API for rates."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

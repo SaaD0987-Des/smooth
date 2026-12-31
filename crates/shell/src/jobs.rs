@@ -66,6 +66,7 @@ pub enum Msg {
     Hub(Hub),
     /// How it is with a service; nothing where there is no key.
     Tie(Service, Option<Tie>),
+    Opencode(Option<Reading>),
     /// How many things are in the recycle bin, and how large they are.
     Bin(Option<(u64, u64)>),
     Limits(Vec<Plan>, Found),
@@ -458,6 +459,14 @@ fn inbox(key: &str) -> Result<feeds::Inbox, Trouble> {
     let account = os::web::post_as(key, "https://api.github.com/graphql", &ask).map_err(why)?;
     let notes = os::web::get_as(key, "https://api.github.com/notifications?per_page=50").map_err(why)?;
     feeds::inbox(&account, &notes).ok_or(Trouble::Silence)
+}
+/// The tokens OpenCode has used in the last week, from what it writes down on this PC.
+pub fn opencode(link: &Link) {
+    let link = link.clone();
+    thread("opencode", move || {
+        let today = Date::of(os::util::local_now());
+        link.send(Msg::Opencode(os::opencode::tokens(7).map(|all| services::tokens(&all, today))));
+    });
 }
 /// Which attempt at each service is the last one.
 static TIES: Mutex<std::collections::BTreeMap<Service, u64>> = Mutex::new(std::collections::BTreeMap::new());

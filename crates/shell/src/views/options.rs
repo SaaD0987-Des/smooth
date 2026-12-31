@@ -194,7 +194,7 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
             let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the number"), ThemeLook::Icon)];
             radio(w.inbox, &all, |c, v| c.widgets.inbox = v)
         }
-        (Part::Look, i) if smooth_core::services::Service::of(i).is_some() => {
+        (Part::Look, i) if smooth_core::services::counted(i) => {
             let bare = w.bare.contains(&i);
             vec![pick(tr("Everything"), !bare, move |c| c.widgets.set_bare(i, false)), pick(tr("Only the number"), bare, move |c| c.widgets.set_bare(i, true))]
         }

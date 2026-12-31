@@ -111,6 +111,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Claude | I::Chatgpt) => LIMITS | CLOCK,
         What::Island(I::Deepseek | I::Stripe | I::Polar | I::Lemon | I::Gumroad | I::Youtube) => VIEW,
         What::Island(I::Plausible | I::Datafast | I::Dub | I::Linear | I::Resend) => VIEW,
+        What::Island(I::Paddle | I::Dodo | I::Shopify | I::Instagram | I::Supabase | I::Revenue | I::Opencode) => VIEW,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,

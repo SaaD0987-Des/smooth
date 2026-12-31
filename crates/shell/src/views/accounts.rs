@@ -6,7 +6,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Island, PlanLook, ThemeLook};
 use smooth_core::i18n::{span, tr};
-use smooth_core::services::{Amount, Reading, Service};
+use smooth_core::services::{self, Amount, Reading, Service};
 use smooth_core::usage::{Plan, Window};
 
 pub const ALL: [Island; 3] = [Island::Claude, Island::Chatgpt, Island::Inbox];
@@ -58,7 +58,7 @@ pub(super) fn detail(st: &State, i: Island) -> String {
             _ => String::new(),
         },
         _ => reading(st, i).map_or(String::new(), |r| {
-            let s = format!("{}: {}", super::settings::island_sub(i), total(r));
+            let s = format!("{}: {}", super::settings::island_sub(i), total(&r));
             match (i, r.extra) {
                 (Island::Linear, Some(n)) => format!("{s} · {}", tr("In progress: {}").replace("{}", &grouped(n))),
                 (Island::Resend, Some(n)) => format!("{s} · {}", tr("Arrived: {}").replace("{}", &grouped(n))),
@@ -73,6 +73,7 @@ pub(super) fn target(st: &State, i: Island) -> Act {
     match i {
         Island::Inbox if matches!(st.hub, Hub::On(_)) => Act::Url("https://github.com/notifications".into()),
         Island::Claude | Island::Chatgpt if plan_of(st, i).is_some() => Act::Toggle(What::Widget(Island::Ai)),
+        Island::Opencode => Act::Url("https://opencode.ai".into()),
         _ => match Service::of(i).filter(|_| reading(st, i).is_some()) {
             Some(s) => Act::Url(s.home().into()),
             None => Act::Open(What::Settings(Page::Feeds)),
@@ -80,11 +81,22 @@ pub(super) fn target(st: &State, i: Island) -> Act {
     }
 }
 
-/// What the service behind a widget has said last, if it is connected.
-pub(super) fn reading(st: &State, i: Island) -> Option<&Reading> {
-    match st.ties.get(&Service::of(i)?)? {
+/// What a service has said last, if it is connected.
+fn said(st: &State, s: Service) -> Option<&Reading> {
+    match st.ties.get(&s)? {
         Tie::On(r) => Some(r),
         _ => None,
+    }
+}
+/// The number a widget shows, if it is known.
+pub(super) fn reading(st: &State, i: Island) -> Option<Reading> {
+    match i {
+        Island::Opencode => st.opencode.clone(),
+        Island::Revenue => {
+            let shops: Vec<&Reading> = Service::ALL.into_iter().filter(|s| s.sells()).filter_map(|s| said(st, s)).collect();
+            services::together(&shops, st.rates.as_ref())
+        }
+        _ => said(st, Service::of(i)?).cloned(),
     }
 }
 /// `12,400`.
@@ -126,18 +138,18 @@ fn total(r: &Reading) -> String {
     }
 }
 fn service(f: &mut Flow, st: &State, i: Island) {
-    let Some(s) = Service::of(i) else { return };
-    let Some(r) = reading(st, i) else { return nothing(f, g::KEY, s.name()) };
+    let name = super::settings::island_name(i);
+    let Some(r) = reading(st, i) else { return nothing(f, if i == Island::Opencode { g::CODE } else { g::KEY }, name) };
     let c = f.c;
-    f.text(s.name(), 12.5, 400, c.dim);
+    f.text(name, 12.5, 400, c.dim);
     f.gap(8.0);
-    f.text(&total(r), 13.0, 600, c.text);
+    f.text(&total(&r), 13.0, 600, c.text);
     if st.cfg.widgets.bare.contains(&i) {
         return;
     }
     if let Some(n) = r.extra {
         f.gap(9.0);
-        f.icon(if s == Service::Linear { g::PLAY } else { g::CHECK }, 12.0, c.accent);
+        f.icon(if i == Island::Linear { g::PLAY } else { g::CHECK }, 12.0, c.accent);
         f.gap(3.0);
         f.text(&grouped(n), 13.0, 600, c.text);
     }
@@ -253,6 +265,18 @@ mod tests {
             st.cfg.widgets.set_bare(i, true);
             assert!(bar::size(&st, &sh, ctx, i).0 <= full, "{i:?}");
         }
+    }
+    #[test]
+    fn the_total_is_of_the_shops_only() {
+        let mut st = state();
+        assert_eq!((reading(&st, Island::Revenue), reading(&st, Island::Opencode)), (None, None));
+        st.ties.insert(Service::Deepseek, Tie::On(Service::Deepseek.sample()));
+        assert_eq!(reading(&st, Island::Revenue), None);
+        st.ties.insert(Service::Stripe, Tie::On(Service::Stripe.sample()));
+        st.ties.insert(Service::Paddle, Tie::On(Service::Paddle.sample()));
+        assert_eq!(total(&reading(&st, Island::Revenue).unwrap()), "$5,192");
+        st.opencode = Some(Reading { amount: Amount::Count(1500), more: false, extra: None, line: vec![] });
+        assert!(detail(&st, Island::Opencode).ends_with(": 1,500"));
     }
     #[test]
     fn numbers_are_easy_to_read() {

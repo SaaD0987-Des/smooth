@@ -85,7 +85,7 @@ fn ask(url: &str, body: Option<&str>, key: Option<&str>, limit: usize, mut so_fa
         let how = if body.is_some() { w!("POST") } else { w!("GET") };
         let r = Handle::new(WinHttpOpenRequest(c.0, how, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
         let mut head = String::new();
-        if body.is_some() {
+        if body.is_some() && key.is_none_or(|k| !k.starts_with("Content-Type: ")) {
             head += "Content-Type: application/json\r\n";
         }
         if let Some(k) = key {

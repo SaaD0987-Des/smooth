@@ -502,6 +502,7 @@ fn looks(gfx: &Rc<Gfx>, st: &mut State, name: &str, scale: f32) -> Result<(u32, 
     let mut rows = vec![(Island::Clock, false), (Island::Clock, true), (Island::World, false), (Island::Date, false), (Island::Progress, false), (Island::Weather, false)];
     if name == "widgets-services" {
         rows = smooth_core::services::Service::ALL.map(|s| (s.island(), false)).to_vec();
+        rows.extend([(smooth_core::config::Island::Revenue, false), (smooth_core::config::Island::Opencode, false)]);
     }
     if name == "widgets-accounts" {
         rows = views::accounts::ALL.map(|i| (i, false)).to_vec();
@@ -700,6 +701,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.bin = Some((14, 320 << 20));
     st.hub = Hub::On(smooth_core::feeds::Inbox { login: "ada".into(), unread: 4, pulls: 2, stars: 128 });
     st.ties = smooth_core::services::Service::ALL.map(|s| (s, Tie::On(s.sample()))).into();
+    st.opencode = Some(smooth_core::services::Service::Supabase.sample());
     st.rates = Some([("USD", 1.0), ("EUR", 0.92)].map(|r| (r.0.to_string(), r.1)).into());
     let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note {
         id,

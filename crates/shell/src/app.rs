@@ -705,8 +705,11 @@ impl App {
                     // A new key that is just being tried comes first.
                     if self.st.ties.get(&s) != Some(&Tie::Checking) {
                         let c = &self.st.cfg;
-                        jobs::tie(&self.link, s, None, s.site(&c.feeds).to_string(), c.bar.shown(s.island()));
+                        jobs::tie(&self.link, s, None, s.site(&c.feeds).to_string(), s.asked(&c.bar));
                     }
+                }
+                if self.st.cfg.bar.shown(Island::Opencode) {
+                    jobs::opencode(&self.link);
                 }
                 self.after(Tick::Ties, 15 * 60_000);
             }
@@ -732,7 +735,7 @@ impl App {
                 }
             }
             Tick::Rates => {
-                if self.st.cfg.bar.shown(Island::Currency) {
+                if self.st.cfg.bar.shown(Island::Currency) || self.st.cfg.bar.shown(Island::Revenue) {
                     jobs::rates(&self.link);
                     self.after(Tick::Rates, 6 * 60 * 60_000);
                 }
@@ -1202,6 +1205,12 @@ impl App {
                         Some(t) => st.ties.insert(s, t),
                         None => st.ties.remove(&s),
                     };
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Opencode(r) => {
+                if st.opencode != r {
+                    st.opencode = r;
                     self.dirty |= topic::VIEW;
                 }
             }
@@ -2421,7 +2430,7 @@ impl App {
         if now.general.updates && !was.general.updates {
             self.look_for_update();
         }
-        let asks = |c: &Config| Service::ALL.map(|s| c.bar.shown(s.island()).then(|| s.site(&c.feeds).to_string()));
+        let asks = |c: &Config| (c.bar.shown(Island::Opencode), Service::ALL.map(|s| s.asked(&c.bar).then(|| s.site(&c.feeds).to_string())));
         if asks(&was) != asks(&now) {
             self.later(Tick::Ties, 0);
         }
@@ -2440,7 +2449,7 @@ impl App {
             self.st.leet = None;
             self.later(Tick::Leet, 0);
         }
-        if now.bar.shown(Island::Currency) && !was.bar.shown(Island::Currency) {
+        if [Island::Currency, Island::Revenue].iter().any(|i| now.bar.shown(*i) && !was.bar.shown(*i)) {
             self.later(Tick::Rates, 0);
         }
         if was.feeds.github != now.feeds.github {
