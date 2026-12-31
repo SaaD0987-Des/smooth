@@ -10,7 +10,7 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> **State: 0.8, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
@@ -30,6 +30,13 @@ to hide these controls.
 
 *Settings → Widgets* shows a picture of every widget; click one to add or remove it. Right-click a widget on the bar to
 change its look, size and place.
+
+**66 widgets** can stand on it. Besides those above there are clocks, the weather, battery, top apps, quick switches, volume, timer,
+focus rounds, stopwatch, to-do, notes, the next event, currencies, recent files, the recycle bin, a coin and LeetCode.
+
+**Accounts** are connected under *Settings → Weather and accounts*: Claude, ChatGPT and GitHub, and with a key of your own DeepSeek,
+Stripe, Polar, Lemon Squeezy, Gumroad, Paddle, Dodo Payments, Shopify, YouTube, Instagram, Plausible, DataFast, Dub, Linear, Resend
+and Supabase. OpenCode needs no key. Another widget adds up what all your shops made.
 
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
@@ -164,8 +171,16 @@ else talks to the network only once you switch it on:
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/SaaD0987-Des/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
+| GitHub inbox | your token, to GitHub, once you connect it |
+| LeetCode | your user name, to leetcode.com, while its widget is on the bar |
+| Crypto | the name of the coin, to Binance, while its widget is on the bar |
+| Currency and total revenue | nothing about you, to [ExchangeRate-API](https://www.exchangerate-api.com), while such a widget is on the bar |
+| Services with a key | your key, to that service alone: once when you connect it, then while its widget or the total revenue is on the bar |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
+
+Keys are kept in the Credential Manager of Windows, under names that start with `Smooth/`, and never in `config.toml`. Disconnecting
+an account deletes its key, and so does `--uninstall`.
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
@@ -197,6 +212,8 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
   Alt+Tab behave as usual there.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
+- The widgets for services with a key were written from the documentation of each service, and have not all been tried with real
+  accounts.
 - Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
 
 ## The code
@@ -216,6 +233,7 @@ The film and the banner above are code too: see [`film`](film).
 ## Licence
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0. Exchange rates by
+[ExchangeRate-API](https://www.exchangerate-api.com).
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
