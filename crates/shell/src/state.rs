@@ -837,7 +837,11 @@ mod tests {
     #[test]
     fn a_long_break_comes_after_four_rounds() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let breaks: Vec<i64> = (0..=4).map(|n| std::mem::replace(&mut st.rounds, n)).map(|_| st.break_minutes()).collect();
+        let mut breaks = vec![];
+        for n in 0..=4 {
+            st.rounds = n;
+            breaks.push(st.break_minutes());
+        }
         assert_eq!(breaks, [5, 5, 5, 5, 15]);
     }
     #[test]
