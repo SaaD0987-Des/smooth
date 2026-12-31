@@ -42,7 +42,7 @@ pub(super) fn paint(f: &mut Flow, st: &State, i: Island) {
         Island::DayLine => day_line(f, st),
         Island::Whatsapp => whatsapp(f, st),
         Island::Currency => currency(f, st),
-        _ => {}
+        _ => super::tools::paint(f, st, i),
     }
 }
 
@@ -54,16 +54,16 @@ pub(super) fn detail(st: &State, i: Island) -> String {
         Island::DayLine => st.agenda(st.today()).iter().map(|e| e.2.as_str()).collect::<Vec<_>>().join(", "),
         Island::Whatsapp => messages(st).len().to_string(),
         Island::Currency => format!("1 {} = {} · {}", st.cfg.widgets.money_from.code(), worth(st), tr("Rates by ExchangeRate-API")),
-        _ => String::new(),
+        _ => super::tools::detail(st, i),
     }
 }
 /// Whether it says more when pointed at.
 pub(super) fn wordless(i: Island) -> bool {
-    matches!(i, Island::Agenda | Island::DayLine | Island::Currency)
+    matches!(i, Island::Agenda | Island::DayLine | Island::Currency | Island::Search | Island::Capture | Island::Coin | Island::Leetcode)
 }
 
 /// A button that is only an icon.
-fn key(f: &mut Flow, glyph: char, label: &str, act: Act) {
+pub(super) fn key(f: &mut Flow, glyph: char, label: &str, act: Act) {
     let size = fit(f, 26.0);
     f.add(size, |ui, r| {
         let s = ui.icon_button(r.center(size, size), glyph, label, act);
@@ -92,7 +92,7 @@ fn link(f: &mut Flow, s: &str, most: f32, label: &str, act: Act) {
     });
 }
 /// An icon and a few quiet words, where there is nothing to show.
-fn nothing(f: &mut Flow, glyph: char, words: &str) {
+pub(super) fn nothing(f: &mut Flow, glyph: char, words: &str) {
     let c = f.c;
     f.icon(glyph, 14.0, c.dim);
     f.gap(7.0);
@@ -402,7 +402,7 @@ fn whatsapp(f: &mut Flow, st: &State) {
 }
 
 /// Fewer digits after the point the larger it is.
-fn amount(v: f64) -> String {
+pub(super) fn amount(v: f64) -> String {
     let s = match v {
         v if v >= 100.0 => format!("{v:.1}"),
         v if v >= 1.0 => format!("{v:.2}"),

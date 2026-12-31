@@ -106,6 +106,50 @@ pub fn weather(json: &str) -> Option<Weather> {
     })
 }
 
+/// A day of a coin: its price now, how much that changed (0.1 is ten percent up), and its way there, 0 to 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoinDay {
+    pub price: f64,
+    pub change: f32,
+    pub line: Vec<f32>,
+}
+/// Binance answers with a list of `[time, "open", "high", "low", "close", …]`, oldest first.
+pub fn coin(json: &str) -> Option<CoinDay> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let all = v.as_array()?;
+    let num = |x: &Value, i: usize| -> Option<f64> { x[i].as_str()?.parse().ok() };
+    let first = num(all.first()?, 1).filter(|p| *p > 0.0)?;
+    let closes: Vec<f64> = all.iter().filter_map(|x| num(x, 4)).collect();
+    let price = *closes.last()?;
+    let (low, high) = closes.iter().fold((f64::MAX, f64::MIN), |m, c| (m.0.min(*c), m.1.max(*c)));
+    let line = closes.iter().map(|c| ((c - low) / (high - low).max(f64::MIN_POSITIVE)) as f32).collect();
+    Some(CoinDay { price, change: (price / first - 1.0) as f32, line })
+}
+
+/// What somebody has solved on LeetCode, and for how many days in a row they have been at it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Leet {
+    pub solved: u32,
+    pub easy: u32,
+    pub medium: u32,
+    pub hard: u32,
+    pub streak: u32,
+}
+/// `today`: in UTC, as LeetCode counts its days.
+pub fn leetcode(json: &str, today: Date) -> Option<Leet> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let user = &v["data"]["matchedUser"];
+    let all = user["submitStatsGlobal"]["acSubmissionNum"].as_array()?;
+    let count = |d: &str| all.iter().find(|x| x["difficulty"] == d).and_then(|x| x["count"].as_u64()).unwrap_or(0) as u32;
+    // Another JSON text inside: midnight of each day, and how much was handed in.
+    let days: Value = serde_json::from_str(user["userCalendar"]["submissionCalendar"].as_str().unwrap_or("{}")).unwrap_or_default();
+    let busy = |d: Date| days[d.at(0).to_string()].as_u64().unwrap_or(0) > 0;
+    // Today does not break the streak until it is over.
+    let start = if busy(today) { 0 } else { 1 };
+    let streak = (start..400i64).take_while(|n| busy(today.add(-n))).count() as u32;
+    Some(Leet { solved: count("All"), easy: count("Easy"), medium: count("Medium"), hard: count("Hard"), streak })
+}
+
 /// What one US dollar is worth in other currencies, by their codes.
 pub fn rates(json: &str) -> Option<std::collections::BTreeMap<String, f64>> {
     let v: Value = serde_json::from_str(json).ok()?;
@@ -185,6 +229,23 @@ mod tests {
         assert_eq!(weather(json).unwrap().sun, Some((7 * 60 + 41, 15 * 60 + 32)));
         assert_eq!(weather(&json.replace("sunset", "other")).unwrap().sun, None);
         assert_eq!(weather(&json.replace("T15:32", "T00:00")).unwrap().sun, None);
+    }
+    #[test]
+    fn reads_a_day_of_a_coin() {
+        let c = coin(r#"[[0,"100","0","0","100"],[1,"0","0","0","120"],[2,"0","0","0","110"]]"#).unwrap();
+        assert_eq!((c.price, c.line), (110.0, vec![0.0, 1.0, 0.5]));
+        assert!((c.change - 0.1).abs() < 1e-6);
+        assert!(coin("[]").is_none() && coin(r#"{"code":-1121}"#).is_none());
+    }
+    #[test]
+    fn reads_what_was_solved() {
+        let today = Date::new(2026, 12, 24);
+        let calendar = [1, 2, 4].map(|n| format!(r#"\"{}\": 2"#, today.add(-n).at(0))).join(", ");
+        let json = format!(
+            r#"{{"data":{{"matchedUser":{{"submitStatsGlobal":{{"acSubmissionNum":[{{"difficulty":"All","count":7}},{{"difficulty":"Easy","count":5}},{{"difficulty":"Hard","count":2}}]}},"userCalendar":{{"submissionCalendar":"{{{calendar}}}"}}}}}}}}"#
+        );
+        assert_eq!(leetcode(&json, today), Some(Leet { solved: 7, easy: 5, medium: 0, hard: 2, streak: 2 }));
+        assert_eq!(leetcode(r#"{"data":{"matchedUser":null}}"#, today), None);
     }
     #[test]
     fn reads_rates() {

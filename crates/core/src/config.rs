@@ -134,6 +134,12 @@ choice!(
     /// The currencies that can be exchanged.
     Money { Usd, Eur, Gbp, Pkr, Inr, Aed, Sar, Try, Jpy, Cny, Cad, Aud }
 );
+choice!(RecentLook { Icons, Names });
+choice!(CoinLook { Full, Price });
+choice!(
+    /// The coins whose price can be shown.
+    Coin { Btc, Eth, Bnb, Sol, Xrp, Doge, Ada, Ltc }
+);
 
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
@@ -216,6 +222,21 @@ impl City {
     }
 }
 
+impl Coin {
+    pub fn code(self) -> &'static str {
+        match self {
+            Coin::Btc => "BTC",
+            Coin::Eth => "ETH",
+            Coin::Bnb => "BNB",
+            Coin::Sol => "SOL",
+            Coin::Xrp => "XRP",
+            Coin::Doge => "DOGE",
+            Coin::Ada => "ADA",
+            Coin::Ltc => "LTC",
+        }
+    }
+}
+
 impl Money {
     pub fn code(self) -> &'static str {
         match self {
@@ -288,6 +309,12 @@ pub enum Island {
     DayLine,
     Whatsapp,
     Currency,
+    Recent,
+    Bin,
+    Search,
+    Capture,
+    Coin,
+    Leetcode,
     Tray,
     ShowDesktop,
 }
@@ -331,6 +358,12 @@ impl Island {
         Island::DayLine,
         Island::Whatsapp,
         Island::Currency,
+        Island::Recent,
+        Island::Bin,
+        Island::Search,
+        Island::Capture,
+        Island::Coin,
+        Island::Leetcode,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -507,7 +540,7 @@ impl Bar {
     pub const ICON_SPACING_DEFAULT: f32 = 8.0;
 
     /// The order a new bar starts with, and the one a reset of the order goes back to.
-    pub const DEFAULT_ORDER: [Island; 39] = [
+    pub const DEFAULT_ORDER: [Island; 45] = [
         Island::Apps,
         Island::Pill,
         Island::Disk,
@@ -545,6 +578,12 @@ impl Bar {
         Island::DayLine,
         Island::Whatsapp,
         Island::Currency,
+        Island::Recent,
+        Island::Bin,
+        Island::Search,
+        Island::Capture,
+        Island::Coin,
+        Island::Leetcode,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -662,6 +701,12 @@ pub struct Widgets {
     /// Never the same two.
     pub money_from: Money,
     pub money_to: Money,
+    pub recent: RecentLook,
+    pub bin: ThemeLook,
+    pub search: ThemeLook,
+    pub capture: ThemeLook,
+    pub coin: Coin,
+    pub coin_look: CoinLook,
 }
 
 impl Default for Widgets {
@@ -698,6 +743,12 @@ impl Default for Widgets {
             agenda: AgendaLook::Soon,
             money_from: Money::Usd,
             money_to: Money::Eur,
+            recent: RecentLook::Icons,
+            bin: ThemeLook::Full,
+            search: ThemeLook::Full,
+            capture: ThemeLook::Full,
+            coin: Coin::Btc,
+            coin_look: CoinLook::Full,
         }
     }
 }
@@ -814,6 +865,7 @@ pub struct Games {
 #[serde(default)]
 pub struct Feeds {
     pub github: String,
+    pub leetcode: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
 }
@@ -939,7 +991,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), leetcode: String::new(), calendars: vec![], clipboard: true }
     }
 }
 
@@ -1461,6 +1513,15 @@ mod tests {
         assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
         assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
         assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn file_widgets_come_switched_off() {
+        let new = [Island::Recent, Island::Bin, Island::Search, Island::Capture, Island::Coin, Island::Leetcode];
+        let c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"show-desktop\"]\ndisabled = []\n[widgets]\ncoin = \"doge\"\n");
+        assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
+        assert_eq!((c.widgets.coin, c.widgets.coin.code()), (Coin::Doge, "DOGE"));
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

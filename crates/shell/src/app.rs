@@ -69,6 +69,9 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    /// The price of the coin.
+    Coin,
+    Leet,
     /// What money is worth.
     Rates,
     Limits,
@@ -363,7 +366,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Coin, Tick::Leet, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -564,6 +567,7 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.look_at_files();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -689,6 +693,18 @@ impl App {
                 if !self.st.cfg.feeds.github.is_empty() {
                     jobs::github(&self.link, &self.st.cfg.feeds.github);
                     self.after(Tick::Github, 60 * 60_000);
+                }
+            }
+            Tick::Coin => {
+                if self.st.cfg.bar.shown(Island::Coin) {
+                    jobs::coin(&self.link, self.st.cfg.widgets.coin);
+                    self.after(Tick::Coin, 5 * 60_000);
+                }
+            }
+            Tick::Leet => {
+                if self.st.cfg.bar.shown(Island::Leetcode) && !self.st.cfg.feeds.leetcode.is_empty() {
+                    jobs::leetcode(&self.link, &self.st.cfg.feeds.leetcode);
+                    self.after(Tick::Leet, 60 * 60_000);
                 }
             }
             Tick::Rates => {
@@ -1137,6 +1153,25 @@ impl App {
             Msg::Events(v) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
+            }
+            Msg::Coin(which, day) => {
+                // Another one may have been chosen in the meantime.
+                if let Some(day) = day.filter(|_| which == st.cfg.widgets.coin) {
+                    st.coin = Some((which, day));
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Leet(l) => {
+                if let Some(l) = l {
+                    st.leet = Some(l);
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Bin(b) => {
+                if st.bin != b {
+                    st.bin = b;
+                    self.dirty |= topic::VIEW;
+                }
             }
             Msg::Rates(r) => match r {
                 Some(r) => {
@@ -1653,6 +1688,15 @@ impl App {
     fn top_on_bar(&self) -> bool {
         self.st.cfg.bar.shown(Island::TopCpu) || self.st.cfg.bar.shown(Island::TopMemory)
     }
+    /// Ask again for the files and the recycle bin, where the bar shows them.
+    fn look_at_files(&self) {
+        if self.st.cfg.bar.shown(Island::Recent) {
+            jobs::recent(&self.link);
+        }
+        if self.st.cfg.bar.shown(Island::Bin) {
+            jobs::bin(&self.link);
+        }
+    }
     /// Whether the bar shows how far the song is.
     fn song_moves(&self) -> bool {
         self.st.cfg.bar.shown(Island::Player) && matches!(self.st.cfg.widgets.player, PlayerLook::Round | PlayerLook::Line)
@@ -1870,7 +1914,7 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.insert(Field::Widgets, TextBox::default());
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Leetcode, &c.feeds.leetcode)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -2315,6 +2359,17 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+        }
+        if was.bar.disabled != now.bar.disabled {
+            self.look_at_files();
+        }
+        if was.widgets.coin != now.widgets.coin || now.bar.shown(Island::Coin) && !was.bar.shown(Island::Coin) {
+            self.st.coin = None;
+            self.later(Tick::Coin, 0);
+        }
+        if was.feeds.leetcode != now.feeds.leetcode || now.bar.shown(Island::Leetcode) && !was.bar.shown(Island::Leetcode) {
+            self.st.leet = None;
+            self.later(Tick::Leet, 0);
         }
         if now.bar.shown(Island::Currency) && !was.bar.shown(Island::Currency) {
             self.later(Tick::Rates, 0);

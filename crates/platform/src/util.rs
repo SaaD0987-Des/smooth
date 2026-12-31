@@ -317,6 +317,18 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
+/// How many things are in the recycle bin, and how large they are together.
+pub fn bin() -> Option<(u64, u64)> {
+    let mut i = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut i).ok()? };
+    Some((i.i64NumItems.max(0) as u64, i.i64Size.max(0) as u64))
+}
+/// Empties the recycle bin. Windows asks first.
+pub fn empty_bin() {
+    unsafe {
+        let _ = SHEmptyRecycleBinW(None, PCWSTR::null(), 0);
+    }
+}
 /// Show a file selected in its folder.
 pub fn reveal(path: &str) {
     run("explorer.exe", &format!("/select,\"{path}\""), false);

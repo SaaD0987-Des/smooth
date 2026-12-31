@@ -42,7 +42,8 @@ fn shelf_of(i: Island) -> Shelf {
         Island::Timer | Island::Focus | Island::Stopwatch | Island::Agenda | Island::DayLine => Shelf::Time,
         Island::Apps | Island::Pill | Island::Wallpaper | Island::ShowDesktop => Shelf::Apps,
         Island::Player | Island::Todo | Island::Note | Island::Whatsapp | Island::Currency => Shelf::Apps,
-        Island::Ai | Island::Github => Shelf::Accounts,
+        Island::Recent | Island::Bin | Island::Search | Island::Capture | Island::Coin => Shelf::Apps,
+        Island::Ai | Island::Github | Island::Leetcode => Shelf::Accounts,
         _ => Shelf::System,
     }
 }
@@ -89,6 +90,9 @@ fn sample(st: &State) -> State {
         sources: 1,
     });
     s.rates = Some(smooth_core::config::Money::ALL.iter().map(|m| (m.code().to_string(), 1.0 + *m as i32 as f64 * 0.25)).collect());
+    let line = (0..96).map(|i| 0.5 + 0.4 * (i as f32 * 0.12).sin()).collect();
+    s.coin = Some((s.cfg.widgets.coin, smooth_core::feeds::CoinDay { price: 1234.5, change: 0.021, line }));
+    s.leet = Some(smooth_core::feeds::Leet { solved: 148, easy: 80, medium: 60, hard: 8, streak: 12 });
     s.weather = Some(Weather {
         temp: 18.0,
         feels: 17.0,
@@ -321,6 +325,8 @@ mod tests {
         assert!(!bar::connected(&st, Island::Brightness) && bar::connected(&made, Island::Brightness));
         assert!(!bar::connected(&st, Island::Player) && bar::connected(&made, Island::Player));
         assert!(!bar::connected(&st, Island::Currency) && bar::connected(&made, Island::Currency));
+        assert!(!bar::connected(&st, Island::Coin) && bar::connected(&made, Island::Coin));
+        assert!(!bar::connected(&st, Island::Leetcode) && bar::connected(&made, Island::Leetcode));
         st.cfg.feeds.github = "ada".into();
         assert!(bar::connected(&st, Island::Github));
     }

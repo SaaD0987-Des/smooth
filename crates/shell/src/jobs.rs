@@ -58,6 +58,11 @@ pub enum Msg {
     Github(Vec<(Date, u8, u32)>),
     /// What a dollar is worth in other currencies, if somebody said.
     Rates(Option<std::collections::BTreeMap<String, f64>>),
+    /// The last day of a coin, if somebody said.
+    Coin(smooth_core::config::Coin, Option<feeds::CoinDay>),
+    Leet(Option<feeds::Leet>),
+    /// How many things are in the recycle bin, and how large they are.
+    Bin(Option<(u64, u64)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -385,6 +390,37 @@ pub fn github(link: &Link, user: &str) {
 pub fn rates(link: &Link) {
     let link = link.clone();
     thread("rates", move || link.send(Msg::Rates(os::web::get("https://open.er-api.com/v6/latest/USD").ok().and_then(|j| feeds::rates(&j)))));
+}
+
+/// The last 24 hours of a coin against the dollar, from the public market data of Binance.
+pub fn coin(link: &Link, coin: smooth_core::config::Coin) {
+    let url = format!("https://data-api.binance.vision/api/v3/klines?symbol={}USDT&interval=15m&limit=96", coin.code());
+    let link = link.clone();
+    thread("coin", move || link.send(Msg::Coin(coin, os::web::get(&url).ok().and_then(|j| feeds::coin(&j)))));
+}
+/// The public numbers of a LeetCode profile, asked for as the site itself does.
+pub fn leetcode(link: &Link, user: &str) {
+    if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return;
+    }
+    let query = "query($u: String!) { matchedUser(username: $u) { submitStatsGlobal { acSubmissionNum { difficulty count } } userCalendar { submissionCalendar } } }";
+    let ask = serde_json::json!({ "query": query, "variables": { "u": user } }).to_string();
+    let link = link.clone();
+    thread("leetcode", move || {
+        let today = Date::of(os::util::now());
+        link.send(Msg::Leet(os::web::post("https://leetcode.com/graphql", &ask).ok().and_then(|j| feeds::leetcode(&j, today))));
+    });
+}
+pub fn bin(link: &Link) {
+    let link = link.clone();
+    thread("bin", move || link.send(Msg::Bin(os::util::bin())));
+}
+pub fn empty_bin(link: &Link) {
+    let link = link.clone();
+    thread("bin", move || {
+        os::util::empty_bin();
+        link.send(Msg::Bin(os::util::bin()));
+    });
 }
 
 /// Where the status line command leaves what Claude Code told it.

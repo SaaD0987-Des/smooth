@@ -1,5 +1,5 @@
 //! The bar: the islands and the pill at rest.
-use super::{daily, faces, system};
+use super::{daily, faces, system, tools};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -134,6 +134,8 @@ pub fn connected(st: &State, i: Island) -> bool {
         Island::Brightness => !st.screens.is_empty(),
         Island::Player => st.track.is_some(),
         Island::Currency => st.rates.is_some(),
+        Island::Coin => st.coin.is_some(),
+        Island::Leetcode => st.leet.is_some(),
         _ => true,
     }
 }
@@ -218,6 +220,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::DayLine => go("Day on a line", Act::Toggle(What::Home)),
         Island::Whatsapp => Some(("WhatsApp".into(), daily::open_whatsapp(st))),
         Island::Currency => go("Currency", daily::swap()),
+        Island::Search => go("Search", Act::Toggle(What::Start)),
+        Island::Capture => go("Screenshot", Act::Url("ms-screenclip:".into())),
+        Island::Coin => go("Crypto", tools::market(st)),
+        Island::Leetcode => Some(("LeetCode".into(), tools::profile(st))),
         // The others are made of buttons.
         _ => None,
     }

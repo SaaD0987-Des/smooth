@@ -185,6 +185,10 @@ impl App {
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
             }
+            Act::EmptyBin => {
+                self.expect();
+                jobs::empty_bin(&self.link);
+            }
             Act::Note => {
                 let path = crate::app::file("note.txt");
                 if !path.exists() {
@@ -690,7 +694,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Leetcode => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -700,6 +704,10 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Leetcode => {
+                let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
+                self.set(|c| c.feeds.leetcode = name)
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

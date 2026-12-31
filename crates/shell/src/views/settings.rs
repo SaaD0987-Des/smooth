@@ -265,6 +265,12 @@ pub fn island_name(i: Island) -> &'static str {
         Island::DayLine => tr("Day on a line"),
         Island::Whatsapp => "WhatsApp",
         Island::Currency => tr("Currency"),
+        Island::Recent => tr("Recent files"),
+        Island::Bin => tr("Recycle bin"),
+        Island::Search => tr("Search"),
+        Island::Capture => tr("Screenshot"),
+        Island::Coin => tr("Crypto"),
+        Island::Leetcode => "LeetCode",
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
@@ -308,6 +314,12 @@ fn island_sub(i: Island) -> &'static str {
         Island::DayLine => tr("Your events and the daylight, from midnight to midnight"),
         Island::Whatsapp => tr("Unread messages, from the notifications of Windows"),
         Island::Currency => tr("What one currency is worth in another"),
+        Island::Recent => tr("The files you used last"),
+        Island::Bin => tr("What the bin holds, and a button to empty it"),
+        Island::Search => tr("Opens the search for apps, files and the web"),
+        Island::Capture => tr("Captures the screen, a window or a part of it"),
+        Island::Coin => tr("The price of a coin and its last 24 hours"),
+        Island::Leetcode => tr("Problems solved and your streak"),
         Island::Tray => tr("Only while pinned tray icons are running"),
         Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
     }
@@ -697,6 +709,7 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            l.field("LeetCode", tr("Shows public statistics of this user"), Field::Leetcode, tr("User name"));
             l.section(tr("Currency"));
             l.button("ExchangeRate-API", tr("Rates for the currency widget, once a day"), tr("Open"), Act::Url("https://www.exchangerate-api.com".into()));
         }
@@ -708,6 +721,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.note(tr("The currency widget asks ExchangeRate-API for rates while it is on the bar."));
+            l.note(tr("In the same way the crypto widget asks Binance, and the LeetCode widget asks leetcode.com."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

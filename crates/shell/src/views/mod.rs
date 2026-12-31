@@ -12,6 +12,7 @@ pub mod settings;
 pub mod start;
 pub mod switcher;
 pub mod system;
+pub mod tools;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -104,7 +105,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Todo | I::Note) => LISTS,
         What::Island(I::Agenda | I::DayLine) => AGENDA | CLOCK | WEATHER,
         What::Island(I::Whatsapp) => NOTES | ICONS | APPS,
-        What::Island(I::Currency) => VIEW,
+        What::Island(I::Recent) => SEARCH | ICONS,
+        What::Island(I::Currency | I::Bin | I::Search | I::Capture | I::Coin | I::Leetcode) => VIEW,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,

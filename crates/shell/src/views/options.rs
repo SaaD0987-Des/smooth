@@ -22,6 +22,7 @@ pub fn name(i: Island, p: Part) -> &'static str {
         (Part::Look, Island::Status) => tr("Clock"),
         (Part::Look, Island::Currency) => tr("From"),
         (Part::Show, Island::Currency) => tr("To"),
+        (Part::Show, Island::Coin) => tr("Coin"),
         (Part::Look, _) => tr("Look"),
         (Part::Size, Island::Apps) => tr("App icon size"),
         (Part::Size, _) => tr("Size"),
@@ -156,6 +157,30 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
         (Part::Show, Island::Currency) => {
             let all: Vec<_> = Money::ALL.iter().map(|m| (m.code(), *m)).collect();
             radio(w.money_to, &all, |c, v| c.widgets.money_to = v)
+        }
+        (Part::Look, Island::Recent) => {
+            let all = [(tr("Only icons"), RecentLook::Icons), (tr("With names"), RecentLook::Names)];
+            radio(w.recent, &all, |c, v| c.widgets.recent = v)
+        }
+        (Part::Look, Island::Bin) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the number"), ThemeLook::Icon)];
+            radio(w.bin, &all, |c, v| c.widgets.bin = v)
+        }
+        (Part::Look, Island::Search) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the icon"), ThemeLook::Icon)];
+            radio(w.search, &all, |c, v| c.widgets.search = v)
+        }
+        (Part::Look, Island::Capture) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the icon"), ThemeLook::Icon)];
+            radio(w.capture, &all, |c, v| c.widgets.capture = v)
+        }
+        (Part::Look, Island::Coin) => {
+            let all = [(tr("With the line"), CoinLook::Full), (tr("Only the price"), CoinLook::Price)];
+            radio(w.coin_look, &all, |c, v| c.widgets.coin_look = v)
+        }
+        (Part::Show, Island::Coin) => {
+            let all: Vec<_> = Coin::ALL.iter().map(|x| (x.code(), *x)).collect();
+            radio(w.coin, &all, |c, v| c.widgets.coin = v)
         }
         (Part::Look, Island::Ai) => {
             let all = [(tr("Only rings"), Detail::Rings), (tr("Numbers"), Detail::Numbers), (tr("Names too"), Detail::Names)];

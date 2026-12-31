@@ -5,7 +5,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
+use smooth_core::feeds::{CoinDay, Leet, Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
@@ -141,6 +141,7 @@ pub enum Field {
     Town,
     Github,
     Calendar,
+    Leetcode,
     /// A file or address with limits.
     Limits,
     Name,
@@ -239,6 +240,8 @@ pub enum Act {
     Watch(WatchKey),
     /// Mute the microphone, or not any more.
     Mic,
+    /// Empty the recycle bin, once Windows has asked.
+    EmptyBin,
     /// Open the note in the program for such files.
     Note,
     Tab(Tab),
@@ -518,6 +521,10 @@ pub struct State {
     pub note: String,
     /// What a dollar is worth in other currencies.
     pub rates: Option<BTreeMap<String, f64>>,
+    pub coin: Option<(smooth_core::config::Coin, CoinDay)>,
+    pub leet: Option<Leet>,
+    /// How many things are in the recycle bin, and how large they are.
+    pub bin: Option<(u64, u64)>,
 
     // The interface itself.
     pub tab: Tab,
@@ -614,6 +621,9 @@ impl State {
             rest: false,
             note: String::new(),
             rates: None,
+            coin: None,
+            leet: None,
+            bin: None,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
