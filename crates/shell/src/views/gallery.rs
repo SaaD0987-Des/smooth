@@ -8,6 +8,7 @@ use smooth_compose::Painter;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Bar, Config, Island};
 use smooth_core::date::Date;
+use smooth_core::feeds::{Sky, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
@@ -38,7 +39,7 @@ fn shelf_name(s: Shelf) -> &'static str {
 fn shelf_of(i: Island) -> Shelf {
     match i {
         Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Tray => Shelf::System,
-        Island::Status | Island::ScreenTime => Shelf::Time,
+        Island::Status | Island::ScreenTime | Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => Shelf::Time,
         Island::Apps | Island::Pill | Island::Wallpaper | Island::ShowDesktop => Shelf::Apps,
         Island::Ai | Island::Github => Shelf::Accounts,
     }
@@ -69,6 +70,17 @@ fn sample(st: &State) -> State {
         Plan { id: id.into(), name: name.into(), maker: name.into(), windows: vec![window], seen: 0, spare: 0 }
     };
     s.accounts = vec![plan("claude", "Claude", 42.0), plan("codex", "Codex", 68.0)];
+    s.weather = Some(Weather {
+        temp: 18.0,
+        feels: 17.0,
+        wind: 11.0,
+        humidity: 55.0,
+        sky: Sky::Partly,
+        day: true,
+        hours: (0..24u8).map(|i| ((9 + i) % 24, 18.0 + (i % 6) as f32, if i % 3 == 0 { Sky::Clear } else { Sky::Partly }, 0.0)).collect(),
+        days: (0..7).map(|i| (day.add(i), 9.0, 19.0, if i % 2 == 0 { Sky::Partly } else { Sky::Clear })).collect(),
+        sun: Some((6 * 60 + 12, 19 * 60 + 48)),
+    });
     s
 }
 
@@ -280,10 +292,12 @@ mod tests {
         let mut st = state();
         assert!(!bar::connected(&st, Island::Ai) && !bar::connected(&st, Island::Github));
         assert!(bar::connected(&st, Island::Cpu));
+        assert!(!bar::connected(&st, Island::Weather));
 
         let made = sample(&st);
         assert!(bar::connected(&made, Island::Ai));
         assert_eq!(made.github.len(), 7);
+        assert!(bar::connected(&made, Island::Weather));
         st.cfg.feeds.github = "ada".into();
         assert!(bar::connected(&st, Island::Github));
     }

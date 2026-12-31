@@ -1,7 +1,7 @@
 //! What can be chosen about one widget. The right-click menu shows it, and only what works is in here.
 use crate::state::*;
 use crate::ui::g;
-use smooth_core::config::{AppNames, Clock, Config, Count, Detail, DiskShows, GaugeLook, GithubLook, Island, NetworkLook, Shift, Size, TimeLook};
+use smooth_core::config::*;
 use smooth_core::i18n::tr;
 use std::rc::Rc;
 
@@ -23,6 +23,7 @@ pub fn name(i: Island, p: Part) -> &'static str {
         (Part::Look, _) => tr("Look"),
         (Part::Size, Island::Apps) => tr("App icon size"),
         (Part::Size, _) => tr("Size"),
+        (Part::Show, Island::World) => tr("Cities"),
         (Part::Show, _) => tr("Show"),
         (Part::Click, _) => tr("A click opens"),
         (Part::Move, _) => tr("Move"),
@@ -54,6 +55,7 @@ pub fn direct(st: &State, i: Island) -> Option<(&'static str, Act)> {
         Island::Disk => (tr("Storage"), "ms-settings:storagesense".to_string()),
         Island::Network => (tr("Network settings"), "ms-settings:network-status".to_string()),
         Island::Wallpaper => (tr("Personalisation"), "ms-settings:personalization-background".to_string()),
+        Island::Clock | Island::World | Island::Date | Island::Progress => (tr("Date and time"), "ms-settings:dateandtime".to_string()),
         Island::Github if !user.is_empty() => (tr("Open profile"), format!("https://github.com/{user}")),
         _ => return None,
     };
@@ -80,6 +82,33 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
             let all = [(tr("Everything"), TimeLook::Full), (tr("Only the time"), TimeLook::Time)];
 
             radio(w.screen_time, &all, |c, v| c.widgets.screen_time = v)
+        }
+        (Part::Look, Island::Clock) => {
+            let all = [(tr("Digital"), ClockLook::Digital), (tr("Flip"), ClockLook::Flip), (tr("Analog"), ClockLook::Analog), (tr("Segments"), ClockLook::Segments)];
+            radio(w.clock, &all, |c, v| c.widgets.clock = v)
+        }
+        (Part::Look, Island::World) => {
+            let all = [(tr("Clock faces"), WorldLook::Faces), (tr("Only digits"), WorldLook::Digits)];
+            radio(w.world, &all, |c, v| c.widgets.world = v)
+        }
+        (Part::Look, Island::Date) => {
+            let all = [(tr("Calendar page"), DateLook::Page), (tr("Time and weather"), DateLook::Today), (tr("Whole date"), DateLook::Whole), (tr("Whole week"), DateLook::Week)];
+            radio(w.date, &all, |c, v| c.widgets.date = v)
+        }
+        (Part::Look, Island::Progress) => {
+            let all = [(tr("Line"), ProgressLook::Line), (tr("Ring"), ProgressLook::Ring), (tr("Dots"), ProgressLook::Dots)];
+            radio(w.progress, &all, |c, v| c.widgets.progress = v)
+        }
+        (Part::Look, Island::Weather) => {
+            let all = [
+                (tr("Now"), WeatherLook::Now),
+                (tr("In words"), WeatherLook::Words),
+                (tr("Details"), WeatherLook::Details),
+                (tr("Next hours"), WeatherLook::Hours),
+                (tr("Next days"), WeatherLook::Days),
+                (tr("Sunrise and sunset"), WeatherLook::Sun),
+            ];
+            radio(w.weather, &all, |c, v| c.widgets.weather = v)
         }
         (Part::Look, Island::Ai) => {
             let all = [(tr("Only rings"), Detail::Rings), (tr("Numbers"), Detail::Numbers), (tr("Names too"), Detail::Names)];
@@ -113,6 +142,20 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
             pick(tr("Window previews on hover"), bar.previews, |c| c.bar.previews ^= true),
             pick(tr("Magnify icons"), bar.magnify, |c| c.bar.magnify ^= true),
         ],
+        (Part::Show, Island::Clock) => {
+            let seconds = pick(tr("Show seconds"), w.clock_seconds, |c| c.widgets.clock_seconds ^= true);
+            let date = pick(tr("Show date"), w.clock_date, |c| c.widgets.clock_date ^= true);
+            vec![seconds, date]
+        }
+        (Part::Show, Island::World) => {
+            // The last one cannot be taken away.
+            let line = |city: City| Choice { off: w.cities == [city], ..pick(tr(city.name()), w.cities.contains(&city), move |c| c.widgets.toggle_city(city)) };
+            City::ALL.iter().copied().map(line).collect()
+        }
+        (Part::Show, Island::Progress) => {
+            let all = [(tr("Day"), Period::Day), (tr("Month"), Period::Month), (tr("Year"), Period::Year)];
+            radio(w.period, &all, |c, v| c.widgets.period = v)
+        }
         (Part::Show, Island::Disk) => {
             let all = [(tr("Free space"), DiskShows::Free), (tr("Activity"), DiskShows::Activity)];
             radio(bar.disk, &all, |c, v| c.bar.disk = v)

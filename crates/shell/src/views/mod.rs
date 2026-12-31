@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod faces;
 pub mod gallery;
 pub mod home;
 pub mod menu;
@@ -84,6 +85,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ShowDesktop) | What::JoinedBar(_) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
+        What::Island(I::Clock | I::World | I::Progress) => CLOCK,
+        What::Island(I::Date) => CLOCK | WEATHER,
+        What::Island(I::Weather) => WEATHER,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,

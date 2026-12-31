@@ -525,7 +525,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing || (gallery || bar && self.st.cfg.bar.shown(Island::Status)) && self.st.cfg.bar.clock_seconds {
+        } else if home && playing || self.st.cfg.counts_seconds(bar, gallery) {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -565,7 +565,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                if self.st.cfg.bar.clock_seconds {
+                if self.st.cfg.bar.clock_seconds || self.st.cfg.widgets.clock_seconds {
                     self.st.now = util::local_now();
                     self.dirty |= topic::CLOCK;
                 }

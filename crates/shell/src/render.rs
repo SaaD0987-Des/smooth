@@ -60,6 +60,12 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        if name == "widgets-time" {
+            let (w, h, bgra) = looks(&gfx, &mut st, scale)?;
+            let out = args.get(1).map_or("out.png", |s| s.as_str());
+            os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra })?;
+            return Ok(());
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -489,6 +495,41 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     Ok((pw, ph, px))
 }
 
+/// Every look of the widgets for the time and the weather. The clock has a second row, with seconds and the date.
+fn looks(gfx: &Rc<Gfx>, st: &mut State, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let rows = [(Island::Clock, false), (Island::Clock, true), (Island::World, false), (Island::Date, false), (Island::Progress, false), (Island::Weather, false)];
+    let (mut all, mut wide, mut y) = (vec![], 0.0f32, 30.0f32);
+    for (i, more) in rows {
+        let (mut x, mut high) = (30.0f32, 0.0f32);
+        for look in views::options::choices(st, i, Part::Look) {
+            let Act::Set(set) = look.act else { continue };
+            set(&mut st.cfg);
+            (st.cfg.widgets.clock_seconds, st.cfg.widgets.clock_date) = (more, more);
+            let (w, h) = views::bar::size(st, &gfx.shared, ctx, i);
+            all.push((st.cfg.clone(), i, rect(x, y, w, h)));
+            x += w + 14.0;
+            high = high.max(h);
+        }
+        wide = wide.max(x);
+        y += high + 16.0;
+    }
+    let (pw, ph) = (((wide + 16.0) * scale) as u32, ((y + 14.0) * scale) as u32);
+    let px = gfx.offscreen(pw, ph, scale, |p| {
+        match &st.wallpaper {
+            Some(b) => p.image(b, p.area(), 0.0, 1.0),
+            None => p.fill_gradient(p.area(), 0.0, &[(0.0, rgb(0x3a4a7a)), (1.0, rgb(0xb0688c))], true),
+        }
+        for (cfg, i, r) in &all {
+            st.cfg.clone_from(cfg);
+            let what = What::Island(*i);
+            glass(p, st, *r, views::radius(&st.cfg, &what, r.h));
+            view(p, st, ctx, &what, *r);
+        }
+    })?;
+    Ok((pw, ph, px))
+}
+
 /// A made-up day, so that every view has something to show.
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
@@ -663,6 +704,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         day: true,
         hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
         days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
+        sun: Some((4 * 60 + 52, 20 * 60 + 21)),
     });
     let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
     let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };

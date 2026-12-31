@@ -239,6 +239,11 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Clock => tr("Clock"),
+        Island::World => tr("World clocks"),
+        Island::Date => tr("Date"),
+        Island::Progress => tr("Progress"),
+        Island::Weather => tr("Weather"),
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
@@ -256,6 +261,11 @@ fn island_sub(i: Island) -> &'static str {
         Island::Github => tr("Your public contributions"),
         Island::ScreenTime => tr("Time spent in each app"),
         Island::Wallpaper => tr("Change the wallpaper"),
+        Island::Clock => tr("A clock in four styles"),
+        Island::World => tr("The time in up to three cities"),
+        Island::Date => tr("Today, the week and the weather"),
+        Island::Progress => tr("How much of the day, month or year is over"),
+        Island::Weather => tr("The weather in your town"),
         Island::Tray => tr("Only while pinned tray icons are running"),
         Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
     }

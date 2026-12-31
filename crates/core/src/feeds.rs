@@ -61,6 +61,8 @@ pub struct Weather {
     pub hours: Vec<(u8, f32, Sky, f32)>,
     /// Date, low, high, sky.
     pub days: Vec<(Date, f32, f32, Sky)>,
+    /// Sunrise and sunset of today in minutes after midnight, on the clocks of that place.
+    pub sun: Option<(u16, u16)>,
 }
 
 pub fn weather(json: &str) -> Option<Weather> {
@@ -84,6 +86,13 @@ pub fn weather(json: &str) -> Option<Weather> {
         .enumerate()
         .filter_map(|(i, t)| Some((Date::parse(t.as_str()?)?, f(&d["temperature_2m_min"][i]), f(&d["temperature_2m_max"][i]), sky(d["weather_code"][i].as_i64()?))))
         .collect();
+    // Such as `2026-12-24T07:41`.
+    let clock = |x: &Value| -> Option<u16> {
+        let (h, m) = x.as_str()?.get(11..16)?.split_once(':')?;
+        Some(h.parse::<u16>().ok()? * 60 + m.parse::<u16>().ok()?)
+    };
+    // Far in the north the sun may not rise or set at all.
+    let sun = clock(&d["sunrise"][0]).zip(clock(&d["sunset"][0])).filter(|s| s.0 < s.1);
     Some(Weather {
         temp: f(&c["temperature_2m"]),
         feels: f(&c["apparent_temperature"]),
@@ -93,6 +102,7 @@ pub fn weather(json: &str) -> Option<Weather> {
         day: c["is_day"].as_i64() != Some(0),
         hours,
         days,
+        sun,
     })
 }
 
@@ -157,6 +167,13 @@ mod tests {
         .unwrap();
         assert_eq!((w.sky, w.hours.len(), w.hours[0].0, w.days[0].3), (Sky::Rain, 2, 11, Sky::Storm));
         assert!(weather("{}").is_none());
+    }
+    #[test]
+    fn knows_when_the_sun_rises() {
+        let json = r#"{"current":{"time":"2026-12-24T11:15","weather_code":0},"hourly":{"time":[]},"daily":{"time":["2026-12-24"],"sunrise":["2026-12-24T07:41"],"sunset":["2026-12-24T15:32"]}}"#;
+        assert_eq!(weather(json).unwrap().sun, Some((7 * 60 + 41, 15 * 60 + 32)));
+        assert_eq!(weather(&json.replace("sunset", "other")).unwrap().sun, None);
+        assert_eq!(weather(&json.replace("T15:32", "T00:00")).unwrap().sun, None);
     }
     #[test]
     fn reads_contributions() {

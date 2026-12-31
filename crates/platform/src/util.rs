@@ -50,14 +50,38 @@ pub fn now() -> i64 {
 const EPOCH: i64 = 11_644_473_600;
 /// Seconds of local time for a moment in UTC, daylight saving included.
 pub fn to_local(utc: i64) -> i64 {
+    in_zone(utc, None).unwrap_or(utc)
+}
+/// The same for another time zone, by the name Windows has for it, such as `Tokyo Standard Time`.
+pub fn zone_time(utc: i64, zone: &str) -> Option<i64> {
+    let b = reg_bytes(HKEY_LOCAL_MACHINE, &format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\{zone}"), "TZI")?;
+    let long = |at: usize| -> Option<i32> { Some(i32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?)) };
+    let word = |at: usize| -> Option<u16> { Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?)) };
+    let date = |at: usize| -> Option<SYSTEMTIME> {
+        Some(SYSTEMTIME {
+            wYear: word(at)?,
+            wMonth: word(at + 2)?,
+            wDayOfWeek: word(at + 4)?,
+            wDay: word(at + 6)?,
+            wHour: word(at + 8)?,
+            wMinute: word(at + 10)?,
+            wSecond: word(at + 12)?,
+            wMilliseconds: word(at + 14)?,
+        })
+    };
+    let tz = TIME_ZONE_INFORMATION { Bias: long(0)?, StandardBias: long(4)?, DaylightBias: long(8)?, StandardDate: date(12)?, DaylightDate: date(28)?, ..Default::default() };
+    in_zone(utc, Some(&tz))
+}
+/// Without a zone it is the one of this computer.
+fn in_zone(utc: i64, zone: Option<*const TIME_ZONE_INFORMATION>) -> Option<i64> {
     unsafe {
         let t = ((utc + EPOCH) * 10_000_000) as u64;
         let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
         let (mut s, mut l, mut out) = (SYSTEMTIME::default(), SYSTEMTIME::default(), FILETIME::default());
-        if FileTimeToSystemTime(&ft, &mut s).is_err() || SystemTimeToTzSpecificLocalTime(None, &s, &mut l).is_err() || SystemTimeToFileTime(&l, &mut out).is_err() {
-            return utc;
+        if FileTimeToSystemTime(&ft, &mut s).is_err() || SystemTimeToTzSpecificLocalTime(zone, &s, &mut l).is_err() || SystemTimeToFileTime(&l, &mut out).is_err() {
+            return None;
         }
-        ((out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64) as i64 / 10_000_000 - EPOCH
+        Some(((out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64) as i64 / 10_000_000 - EPOCH)
     }
 }
 pub fn local_now() -> i64 {
@@ -392,6 +416,19 @@ mod tests {
     fn knows_the_language_of_windows() {
         let name = super::ui_language();
         assert!(name.len() >= 2 && name.is_ascii(), "{name}");
+    }
+    #[test]
+    fn knows_the_time_elsewhere() {
+        use smooth_core::config::City;
+        use smooth_core::date::Date;
+        let (winter, summer) = (Date::new(2026, 1, 15).at(720), Date::new(2026, 7, 15).at(720));
+        let ahead = |t: i64, c: City| (super::zone_time(t, c.zone()).unwrap() - t) / 3600;
+        assert_eq!((ahead(winter, City::Tokyo), ahead(summer, City::Tokyo)), (9, 9));
+        assert_eq!((ahead(winter, City::NewYork), ahead(summer, City::NewYork)), (-5, -4));
+        for c in City::ALL {
+            assert!(super::zone_time(winter, c.zone()).is_some(), "{c:?}");
+        }
+        assert!(super::zone_time(winter, "No such zone").is_none());
     }
     #[test]
     fn sums() {

@@ -1,4 +1,5 @@
 //! The bar: the islands and the pill at rest.
+use super::faces;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -26,36 +27,36 @@ pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
-struct Flow<'u, 'a, 'p> {
+pub(super) struct Flow<'u, 'a, 'p> {
     ui: Option<&'u mut Ui<'a, 'p>>,
     sh: &'u Shared,
-    c: Palette,
+    pub(super) c: Palette,
     x: f32,
-    h: f32,
+    pub(super) h: f32,
     /// How large its words, icons and gaps are, against the usual.
-    k: f32,
+    pub(super) k: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
-    fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
+    pub(super) fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
         let r = rect(self.x, 0.0, w, self.h);
         if let Some(ui) = &mut self.ui {
             f(ui, r);
         }
         self.x += w;
     }
-    fn gap(&mut self, w: f32) {
+    pub(super) fn gap(&mut self, w: f32) {
         self.x += w * self.k;
     }
-    fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
+    pub(super) fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
         self.sized(s, s, size, weight, col);
     }
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
-    fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
+    pub(super) fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         let size = size * self.k;
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
-    fn icon(&mut self, glyph: char, size: f32, col: Color) {
+    pub(super) fn icon(&mut self, glyph: char, size: f32, col: Color) {
         let size = size * self.k;
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
@@ -86,7 +87,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
-            _ if st.cfg.widgets.only_ring(i) => Some(s.detail.clone()),
+            _ if st.cfg.widgets.only_ring(i) || faces::wordless(st, i) => Some(s.detail.clone()),
             _ => None,
         };
     } else {
@@ -124,6 +125,7 @@ pub fn connected(st: &State, i: Island) -> bool {
     match i {
         Island::Ai => on_bar(st).next().is_some(),
         Island::Github => !st.cfg.feeds.github.is_empty(),
+        Island::Weather => st.weather.is_some(),
         _ => true,
     }
 }
@@ -145,16 +147,18 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => faces::detail(st, i),
         _ => String::new(),
     }
 }
 
 /// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, i: Island) -> Option<(String, Act)> {
-    let w = |s: &'static str| {
+    let go = |s: &'static str, panel: Act| {
         let direct = super::options::direct(st, i).filter(|_| st.cfg.widgets.direct.contains(&i));
-        Some((tr(s).to_string(), direct.map_or(Act::Toggle(What::Widget(i)), |d| d.1)))
+        Some((tr(s).to_string(), direct.map_or(panel, |d| d.1)))
     };
+    let w = |s: &'static str| go(s, Act::Toggle(What::Widget(i)));
     match i {
         Island::Pill => Some(match st.pill() {
             Pill::Toast => {
@@ -185,6 +189,14 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        // The calendar is in the home panel, as for the clock beside the status.
+        Island::Clock => go("Clock", Act::Toggle(What::Home)),
+        Island::World => go("World clocks", Act::Toggle(What::Home)),
+        Island::Date => go("Date", Act::Toggle(What::Home)),
+        Island::Progress => go("Progress", Act::Toggle(What::Home)),
+        Island::Weather if st.weather.is_some() => go("Weather", Act::Toggle(What::Weather)),
+        // Nothing to show yet: there the town is chosen.
+        Island::Weather => go("Weather", Act::Open(What::Settings(Page::Feeds))),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
@@ -540,6 +552,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
+        Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => faces::paint(f, st, i),
         Island::Wallpaper => {
             f.x = 5.0;
             f.add(74.0, |ui, r| {
