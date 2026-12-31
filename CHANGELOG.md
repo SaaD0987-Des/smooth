@@ -3,6 +3,22 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.2
+
+### New
+
+- Liquid glass: a switch below Smoked glass makes the bar clear, with your wallpaper sharp behind it and bent along the upper
+  and lower edge. Three sliders set how far it bends, how blurred it is and how dark the glass is. It is off until you turn it on.
+- Right-click a widget to choose how it looks, how large it is, what it shows, what a click opens and where it stands. Each widget
+  offers only what it can do.
+- Settings → Widgets shows a picture of every widget. Click one to add or remove it, search for one, or use the three dots for
+  the same menu as on the bar. The order of the bar is below.
+
+### Fixed
+
+- Smoked glass on the light theme uses light rings and tracks, so they can be seen on the dark bar.
+- With seconds on the clock, Smooth rests while the bar is hidden.
+
 ## 0.7.1
 
 ### New

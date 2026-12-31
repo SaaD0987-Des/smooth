@@ -28,6 +28,9 @@ Hover over a player on the bar to play, pause or skip tracks from its window pre
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
 to hide these controls.
 
+*Settings → Widgets* shows a picture of every widget; click one to add or remove it. Right-click a widget on the bar to
+change its look, size and place.
+
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.

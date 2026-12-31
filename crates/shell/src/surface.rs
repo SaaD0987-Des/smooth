@@ -7,7 +7,7 @@ use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{readable, Color, Palette};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
@@ -801,13 +801,19 @@ impl Page {
     }
 }
 
-/// The colours the bar itself is painted in: smoked when that switch is on, the theme's
-/// otherwise. Menus, panels and settings are not the bar and keep the theme either way.
-fn bar_palette(st: &State) -> Palette {
-    if st.cfg.look.smoked_glass {
-        st.pal.smoked()
+/// The colours the bar itself is painted in: smoked or clear when one of those switches is on,
+/// the theme's otherwise. Menus, panels and settings are not the bar and keep the theme either way.
+pub fn bar_palette(st: &State) -> Palette {
+    let look = &st.cfg.look;
+    if !look.smoked_glass && !look.liquid_glass {
+        return st.pal;
+    }
+    // Both are dark glass, so on a light theme the rings and tracks must be those of the dark one.
+    let dark = if st.pal.dark { st.pal } else { Palette::new(true, readable(st.pal.accent), look.tint) };
+    if look.liquid_glass {
+        dark.liquid(look.liquid_tint)
     } else {
-        st.pal
+        dark.smoked()
     }
 }
 fn content_palette(st: &State, w: &What) -> Palette {
@@ -822,7 +828,7 @@ pub struct Surface {
     /// Standing on the one joined bar, so this island brings no glass of its own.
     pub joined: bool,
     /// The glass as last styled, so it is restyled only when the look actually changes.
-    styled: Option<(bool, bool, bool)>,
+    styled: Option<(bool, bool, bool, bool)>,
     key: views::Key,
     /// The list under the chrome changed since anyone asked: places have new numbers.
     pub swapped: bool,
@@ -855,15 +861,16 @@ impl Surface {
     /// colours, and everything else keeps the theme.
     fn apply_style(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         let on_bar = matches!(self.what, What::Island(i) if i != Island::ShowDesktop);
-        let key = (self.joined && on_bar, cx.st.cfg.look.smoked_glass, matches!(self.what, What::Island(_) | What::JoinedBar(_)));
+        let look = &cx.st.cfg.look;
+        let key = (self.joined && on_bar, look.smoked_glass, look.liquid_glass, matches!(self.what, What::Island(_) | What::JoinedBar(_)));
         if self.styled == Some(key) {
             return Ok(());
         }
         self.styled = Some(key);
         if key.0 {
             self.glass.style(&style.flat(), &cx.st.pal.clear())
-        } else if key.2 {
-            self.glass.style(style, &bar_palette(cx.st))
+        } else if key.3 {
+            self.glass.style(&style.for_bar(), &bar_palette(cx.st))
         } else {
             self.glass.style(style, &cx.st.pal)
         }

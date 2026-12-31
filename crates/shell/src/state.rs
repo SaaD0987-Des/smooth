@@ -70,12 +70,24 @@ pub enum Menu {
     File(String),
     /// One island of the bar: remove it, or open its settings.
     Widget(Island),
+    /// One part of what can be chosen about it.
+    Part(Island, Part),
     Power,
     /// The languages to choose from.
     Language,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+}
+
+/// What can be chosen about a widget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Look,
+    Size,
+    Show,
+    Click,
+    Move,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +109,18 @@ pub enum Page {
 impl Page {
     pub const ALL: [Page; 13] =
         [Page::General, Page::Look, Page::Bar, Page::Widgets, Page::Taskbar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+}
+
+/// Which widgets the gallery in the settings shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shelf {
+    #[default]
+    All,
+    OnBar,
+    System,
+    Time,
+    Apps,
+    Accounts,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -124,6 +148,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The search in the gallery of widgets.
+    Widgets,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -138,6 +164,9 @@ pub enum Slide {
     BarHeight,
     InnerGap,
     IconSpacing,
+    LiquidBend,
+    LiquidFrost,
+    LiquidTint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,6 +220,7 @@ pub enum Act {
     TimerPause,
     TimerStop,
     Tab(Tab),
+    Shelf(Shelf),
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
@@ -454,6 +484,7 @@ pub struct State {
     pub autostart: bool,
     /// The widget row being dragged in the settings, so it can be lit up.
     pub widget_drag: Option<Island>,
+    pub shelf: Shelf,
 }
 
 impl State {
@@ -535,6 +566,7 @@ impl State {
             claude_ready: false,
             autostart: false,
             widget_drag: None,
+            shelf: Shelf::All,
         }
     }
     pub fn today(&self) -> Date {

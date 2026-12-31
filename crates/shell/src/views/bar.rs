@@ -2,10 +2,10 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_compose::Align;
+use smooth_compose::{Align, Painter};
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AppNames, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, AppNames, Count, Detail, DiskShows, GaugeLook, GithubLook, Island, NetworkLook, TimeLook};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -32,6 +32,8 @@ struct Flow<'u, 'a, 'p> {
     c: Palette,
     x: f32,
     h: f32,
+    /// How large its words, icons and gaps are, against the usual.
+    k: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
@@ -42,24 +44,26 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         self.x += w;
     }
     fn gap(&mut self, w: f32) {
-        self.x += w;
+        self.x += w * self.k;
     }
     fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
         self.sized(s, s, size, weight, col);
     }
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
     fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
+        let size = size * self.k;
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
+        let size = size * self.k;
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let h = if i == Island::Pill { pill_height(st) } else { st.cfg.bar.island_height() };
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h, k: st.cfg.widgets.size(i).factor() };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
@@ -82,6 +86,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
+            _ if st.cfg.widgets.only_ring(i) => Some(s.detail.clone()),
             _ => None,
         };
     } else {
@@ -92,7 +97,35 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.glow = None;
         s.alt = Act::Open(What::Menu(Menu::Widget(i)));
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, k: st.cfg.widgets.size(i).factor() }, st, ctx, i);
+}
+
+/// The island as a picture: painted by the same code, but nothing in it can be clicked and nothing moves.
+pub fn still(p: &mut Painter, st: &State, ctx: Ctx, i: Island, c: Palette) {
+    let (sh, h) = (p.shared(), p.area().h);
+    let mut ui = Ui::new(p, st, ctx);
+    ui.c = c;
+    island(&mut Flow { ui: Some(&mut ui), sh, c, x: 0.0, h, k: st.cfg.widgets.size(i).factor() }, st, ctx, i);
+    let out = ui.out;
+    for s in &out.sprites {
+        draw_sprite(p, &c, &s.draw, s.r);
+    }
+    if let Some((r, col)) = out.wave {
+        for (n, v) in [0.45, 0.8, 1.0, 0.6, 0.3].into_iter().enumerate() {
+            p.fill(rect(r.x + n as f32 * 5.6, r.cy() - r.h * v / 2.0, 3.4, r.h * v), 1.7, col);
+        }
+    }
+    if let Some((r, t, s)) = &out.marquee {
+        p.text(t, *r, *s);
+    }
+}
+/// Whether a widget that shows an account has one to show. The others need none.
+pub fn connected(st: &State, i: Island) -> bool {
+    match i {
+        Island::Ai => on_bar(st).next().is_some(),
+        Island::Github => !st.cfg.feeds.github.is_empty(),
+        _ => true,
+    }
 }
 
 /// What an island says, in words.
@@ -118,7 +151,10 @@ fn detail(st: &State, i: Island) -> String {
 
 /// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, i: Island) -> Option<(String, Act)> {
-    let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
+    let w = |s: &'static str| {
+        let direct = super::options::direct(st, i).filter(|_| st.cfg.widgets.direct.contains(&i));
+        Some((tr(s).to_string(), direct.map_or(Act::Toggle(What::Widget(i)), |d| d.1)))
+    };
     match i {
         Island::Pill => Some(match st.pill() {
             Pill::Toast => {
@@ -193,11 +229,27 @@ pub fn speed(v: f64) -> String {
 }
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
-    let c = f.c;
-    f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
-        ui.p.icon(glyph, r, 10.0, c.dim);
+    let (c, k) = (f.c, f.k);
+    f.add(24.0 * k, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 11.0 * k, 2.4 * k, v, load_color(&c, v), c.track);
+        ui.p.icon(glyph, r, 10.0 * k, c.dim);
     });
+}
+/// A share of something, as a ring, as a number, or both.
+fn share(f: &mut Flow, look: GaugeLook, v: f32, glyph: char, words: &str, like: &str) {
+    let c = f.c;
+    match look {
+        GaugeLook::Ring => return gauge(f, v, glyph),
+        GaugeLook::Number => {
+            f.icon(glyph, 15.0, c.dim);
+            f.gap(7.0);
+        }
+        GaugeLook::Full => {
+            gauge(f, v, glyph);
+            f.gap(8.0);
+        }
+    }
+    f.sized(words, like, 13.0, 600, c.text);
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -366,50 +418,55 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            gauge(f, v, g::MEMORY);
-            f.gap(8.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            share(f, st.cfg.widgets.memory, v, g::MEMORY, &percent(v), "88%");
+            if st.cfg.widgets.memory == GaugeLook::Full {
+                f.gap(6.0);
+                f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            }
         }
         Island::Cpu => {
             let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
+            if st.cfg.widgets.cpu == GaugeLook::Ring {
+                gauge(f, v, g::CPU);
+            } else {
+                // In full it has a chart, which says more than a ring.
+                share(f, GaugeLook::Number, v, g::CPU, &percent(v), "88%");
+            }
+            if st.cfg.widgets.cpu == GaugeLook::Full {
+                f.gap(8.0);
+                f.add(52.0 * f.k, |ui, r| {
+                    let mut h: Vec<f32> = st.cpu.iter().copied().collect();
+                    while h.len() < 30 {
+                        h.insert(0, 0.0);
+                    }
+                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                });
+            }
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
-                    gauge(f, v, g::DISK);
-                    f.gap(8.0);
-                    f.text(&bytes(d.free), 13.0, 600, c.text);
-                    f.gap(5.0);
-                    f.text(tr("free"), 12.5, 400, c.dim);
+                    share(f, st.cfg.widgets.disk, v, g::DISK, &bytes(d.free), "");
+                    if st.cfg.widgets.disk == GaugeLook::Full {
+                        f.gap(5.0);
+                        f.text(tr("free"), 12.5, 400, c.dim);
+                    }
                 }
-                DiskShows::Activity => {
-                    gauge(f, d.busy, g::DISK);
-                    f.gap(8.0);
-                    f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
-                }
+                DiskShows::Activity => share(f, st.cfg.widgets.disk, d.busy, g::DISK, &percent(d.busy), "88%"),
             }
         }
         Island::Network => {
-            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
+            let look = st.cfg.widgets.network;
+            for (glyph, v, without) in [('↓', st.stats.down, NetworkLook::Upload), ('↑', st.stats.up, NetworkLook::Download)] {
+                if look == without {
+                    continue;
+                }
                 f.text(&glyph.to_string(), 13.0, 600, c.accent);
                 f.gap(4.0);
                 f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+                f.gap(if glyph == '↓' && look == NetworkLook::Both { 8.0 } else { 0.0 });
             }
         }
         Island::Ai => {
@@ -417,14 +474,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let cfg = &st.cfg.ai;
             if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
-                f.x = (f.h - 24.0) / 2.0;
-                f.add(24.0, |ui, r| {
+                let (k, room) = (f.k, (f.h - 24.0 * f.k) / 2.0);
+                f.x = room;
+                f.add(24.0 * k, |ui, r| {
                     for (i, (_, w)) in on_bar(st).take(3).enumerate() {
                         let v = w.used / 100.0;
-                        ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
+                        ui.p.ring(r.cx(), r.cy(), (10.6 - 3.7 * i as f32) * k, 2.3 * k, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
                     }
                 });
-                f.x += (f.h - 24.0) / 2.0;
+                f.x += room;
                 return;
             }
             for (p, w) in on_bar(st) {
@@ -432,7 +490,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                let k = f.k;
+                f.add(20.0 * k, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5 * k, 3.0 * k, shown, load_color(&c, v), load_track(&c, v)));
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
@@ -447,23 +506,36 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Github => {
+            let (look, k) = (st.cfg.widgets.github, f.k);
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
-            f.text(&today.to_string(), 13.0, 600, c.text);
-            f.gap(5.0);
-            f.text(tr("today"), 12.5, 400, c.dim);
-            f.gap(9.0);
-            for i in (0..7).rev() {
-                let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
-                f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
-                f.gap(if i > 0 { 3.0 } else { 0.0 });
+            if look != GithubLook::Week {
+                f.text(&today.to_string(), 13.0, 600, c.text);
+            }
+            if look == GithubLook::Full {
+                f.gap(5.0);
+                f.text(tr("today"), 12.5, 400, c.dim);
+                f.gap(9.0);
+            }
+            if look != GithubLook::Number {
+                for i in (0..7).rev() {
+                    let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
+                    f.add(10.0 * k, |ui, r| ui.p.fill(r.center(10.0 * k, 10.0 * k), 3.0 * k, level_color(&c, level)));
+                    f.gap(if i > 0 { 3.0 } else { 0.0 });
+                }
             }
         }
         Island::ScreenTime => {
-            for (id, _) in st.screen.top(day, 3) {
-                f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
-                f.gap(3.0);
+            let k = f.k;
+            if st.cfg.widgets.screen_time == TimeLook::Time {
+                f.icon(g::CLOCK, 15.0, c.dim);
+                f.gap(2.0);
+            } else {
+                for (id, _) in st.screen.top(day, 3) {
+                    f.add(20.0 * k, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0 * k, 20.0 * k)));
+                    f.gap(3.0);
+                }
             }
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
@@ -827,6 +899,16 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+    }
+
+    #[test]
+    fn a_click_opens_what_was_chosen() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        assert!(matches!(whole(&st, Island::Cpu), Some((_, Act::Toggle(What::Widget(Island::Cpu))))));
+        st.cfg.widgets.set_direct(Island::Cpu, true);
+        assert!(matches!(whole(&st, Island::Cpu), Some((_, Act::Url(to))) if to == "taskmgr.exe"));
     }
 
     #[test]

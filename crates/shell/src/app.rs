@@ -1,7 +1,7 @@
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
-use crate::jobs::{self, Link, Loader, Msg, StatsAsk};
+use crate::jobs::{self, ClearAsk, Link, Loader, Msg, StatsAsk};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
@@ -85,6 +85,8 @@ pub enum Tick {
     TrayMenu,
     /// The offer to undo removing a widget has run out.
     Undo,
+    /// The clear glass needs its picture again.
+    Wall,
 }
 
 struct TrayMenu {
@@ -169,6 +171,8 @@ pub struct App {
     pub unsaved: Unsaved,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
+    /// Sharp strips for the clear glass of the bar, by screen, and where each begins.
+    clear: HashMap<isize, (f32, Rc<Bitmap>)>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -292,6 +296,7 @@ impl App {
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
+            clear: HashMap::new(),
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -495,7 +500,9 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.cfg.bar.shown(*i));
+        // The gallery shows all of them, on the bar or not.
+        let gallery = self.panel() == Some(&What::Settings(Page::Widgets));
+        let stats = gallery || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.cfg.bar.shown(*i));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -518,7 +525,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing || self.st.cfg.bar.clock_seconds && self.st.cfg.bar.shown(Island::Status) {
+        } else if home && playing || (gallery || bar && self.st.cfg.bar.shown(Island::Status)) && self.st.cfg.bar.clock_seconds {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -571,9 +578,10 @@ impl App {
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
                 let disk_bar = bar && self.st.cfg.bar.shown(Island::Disk);
+                let gallery = self.panel() == Some(&What::Settings(Page::Widgets));
                 let ask = StatsAsk {
-                    disks: widget == Some(Island::Disk) || disk_bar,
-                    disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
+                    disks: widget == Some(Island::Disk) || disk_bar || gallery,
+                    disk_activity: widget == Some(Island::Disk) || (disk_bar || gallery) && self.st.cfg.bar.disk == DiskShows::Activity,
                     top: match widget {
                         Some(Island::Memory) => Some(true),
                         Some(Island::Cpu) => Some(false),
@@ -720,6 +728,7 @@ impl App {
                 }
             }
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Wall => self.clear_glass(),
             Tick::Undo => {
                 if self.shown.undo.take().is_some() {
                     self.dirty |= topic::VIEW;
@@ -1170,6 +1179,12 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
+            Msg::Clear(v) => {
+                if st.cfg.look.liquid_glass {
+                    self.clear = v.into_iter().map(|(id, y, p)| (id, (y, Bitmap::new(p.w, p.h, p.bgra)))).collect();
+                    self.restyle();
+                }
+            }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -1220,9 +1235,11 @@ impl App {
     pub fn restyle(&mut self) {
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
+        let use_clear = self.st.cfg.look.liquid_glass && !solid;
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let clear = self.clear.get(&s.m.id).filter(|_| use_clear);
+            let _ = s.restyle(&self.st, self.motion, solid, wall, clear);
         }
         self.dirty = topic::ALL;
     }
@@ -1230,6 +1247,20 @@ impl App {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
+        self.clear_glass();
+    }
+    /// Ask for the pictures behind the clear glass of the bar, if it is on.
+    fn clear_glass(&self) {
+        let look = &self.st.cfg.look;
+        if !look.liquid_glass || self.solid() {
+            return;
+        }
+        let ask = |s: &Overlay| {
+            let (top, bottom) = s.band(&self.st);
+            let frost = (look.liquid_frost * 16.0 * s.scale).round() as usize;
+            ClearAsk { id: s.m.id, x: s.m.x, y: s.m.y, w: s.m.w, h: s.m.h, top, bottom, room: 48.0 * s.scale, bend: look.liquid_bend, frost }
+        };
+        jobs::clear_glass(&self.link, self.screens.iter().map(ask).collect());
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1556,6 +1587,8 @@ impl App {
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
+                // The clock may have rested while the bar was away.
+                self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK;
             }
             if pointed {
@@ -1774,6 +1807,7 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
+                self.st.drafts.insert(Field::Widgets, TextBox::default());
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
@@ -2162,6 +2196,18 @@ impl App {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
+        }
+        // The picture is bent where the bar is, so it follows the height of the bar.
+        let lens = |c: &Config| {
+            let (l, b) = (&c.look, &c.bar);
+            (l.liquid_glass, l.liquid_bend, l.liquid_frost, l.glass == Glass::Solid, b.one_bar, b.height, b.inner_gap)
+        };
+        if lens(&was) != lens(&now) {
+            if now.look.liquid_glass {
+                self.later(Tick::Wall, 150);
+            } else {
+                self.clear.clear();
+            }
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();

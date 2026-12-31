@@ -1,5 +1,6 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
+use super::gallery;
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
@@ -180,10 +181,19 @@ impl List<'_, '_, '_> {
             self.ui.right(&format!("{} px", px.round() as i32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
         }
     }
-    /// One widget: drag by the grip on the left, switch it on or off on the right.
-    fn widget_row(&mut self, i: Island, on: bool, last: bool) {
-        let title = island_name(i);
-        let sub = if on && last { tr("At least one widget stays on the bar") } else { island_sub(i) };
+    /// A slider with its value in percent beside it.
+    fn percent_row(&mut self, title: &str, sub: &str, value: f32, frac: f32, slide: Slide) {
+        if let Some(q) = self.row(title, sub, 250.0) {
+            let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+            self.ui.slider(slider, frac, None, title, slide);
+            let color = self.ui.c.text;
+            let words = smooth_core::i18n::percent((value * 100.0).round() as i32);
+            self.ui.right(&words, rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+        }
+    }
+    /// One widget of the bar: drag it by the grip on the left; on the right is what can be changed.
+    fn widget_row(&mut self, i: Island) {
+        let (title, sub) = (island_name(i), island_sub(i));
         let r = self.a.cut_top(62.0).inset(0.0, 3.0);
         if self.dry {
             return;
@@ -202,9 +212,8 @@ impl List<'_, '_, '_> {
         let q = rect(r.x + 44.0, r.y, r.w - 44.0 - 44.0 - ROW_PAD - 14.0, r.h);
         self.ui.text(title, rect(q.x, q.y + 9.0, q.w, 20.0), 13.5, 400, c.text);
         self.ui.text(sub, rect(q.x, q.y + 29.0, q.w, 18.0), 12.0, 400, c.faint);
-        let act = if on && last { Act::None } else { Act::Set(Rc::new(move |c: &mut Config| c.bar.set_shown(i, !on))) };
-        self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
-        // Added after the toggle, so the handle wins the left 44 px.
+        let more = rect(r.right() - ROW_PAD - 32.0, r.cy() - 16.0, 32.0, 32.0);
+        self.ui.icon_button(more, g::MORE, tr("Options"), Act::Open(What::Menu(Menu::Widget(i)))).detail = title.into();
         let handle = rect(r.x, r.y, 44.0, r.h);
         self.ui.spot(handle, title, ROW_RADIUS, Act::None).drag_island = Some(i);
     }
@@ -279,6 +288,22 @@ fn corner_rows(l: &mut List, cfg: &Config) {
     l.pick(tr("Presets"), "", picks!(cfg.bar.corner_radius, bar.corner_radius; tr("Square") => 0.0, tr("Soft") => 10.0, tr("Round") => 16.0, tr("Full pill") => 23.0));
 }
 
+/// The two kinds of glass only the bar can have, and what can be set about the clear one.
+fn bar_glass_rows(l: &mut List, cfg: &Config) {
+    l.toggle(tr("Smoked glass"), tr("Dark smoked glass on the bar alone"), cfg.look.smoked_glass, |c| c.look.flip_smoked());
+    l.toggle(tr("Liquid glass"), tr("Clear glass on the bar alone, over your sharp wallpaper"), cfg.look.liquid_glass, |c| c.look.flip_liquid());
+    if !cfg.look.liquid_glass {
+        return;
+    }
+    if cfg.look.glass == Glass::Solid || !l.ui.st.look.transparency {
+        l.note(tr("Liquid glass is clear only while the background is not Solid and the transparency effects of Windows are on."));
+        return;
+    }
+    l.percent_row(tr("Edge bend"), tr("How far the upper and lower edge bend the wallpaper"), cfg.look.liquid_bend, cfg.look.liquid_bend, Slide::LiquidBend);
+    l.percent_row(tr("Frost"), tr("How blurred the wallpaper is behind the bar"), cfg.look.liquid_frost, cfg.look.liquid_frost, Slide::LiquidFrost);
+    l.percent_row(tr("Glass tint"), tr("How dark the clear glass is"), cfg.look.liquid_tint, cfg.look.liquid_tint / Look::LIQUID_TINT_MAX, Slide::LiquidTint);
+}
+
 fn app_names_pick(l: &mut List, cfg: &Config) {
     let now = cfg.bar.names();
     let items = [(tr("Hover"), AppNames::Hover), (tr("Always"), AppNames::Always), (tr("Never"), AppNames::Never)];
@@ -312,7 +337,7 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
-            l.toggle(tr("Smoked glass"), tr("Dark smoked glass on the bar alone"), cfg.look.smoked_glass, |c| c.look.smoked_glass ^= true);
+            bar_glass_rows(l, cfg);
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
@@ -368,11 +393,12 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Widgets => {
-            l.section(tr("On the bar"));
+            let h = gallery::draw(l.ui, l.a, l.dry);
+            l.a.cut_top(h);
+            l.section(tr("Order on the bar"));
             l.note(tr("Drag to reorder. This order is the bar order, on both screens."));
-            let enabled = cfg.bar.order.iter().filter(|i| cfg.bar.shown(**i)).count();
-            for i in cfg.bar.order.iter().copied() {
-                l.widget_row(i, cfg.bar.shown(i), enabled <= 1);
+            for i in cfg.bar.order.iter().copied().filter(|i| cfg.bar.shown(*i)) {
+                l.widget_row(i);
             }
             l.button(tr("Reset widget order"), "", tr("Reset"), Act::Set(Rc::new(|c: &mut Config| c.bar.reset_order())));
             l.note(tr("Removed widgets keep their place and come back where they were."));
@@ -434,7 +460,7 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
-            l.toggle(tr("Smoked glass"), tr("Dark smoked glass on the bar alone"), cfg.look.smoked_glass, |c| c.look.smoked_glass ^= true);
+            bar_glass_rows(l, cfg);
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);

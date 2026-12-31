@@ -1,8 +1,10 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod gallery;
 pub mod home;
 pub mod menu;
+pub mod options;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -102,6 +104,9 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Undo(_) => VIEW,
         What::Tip(_) => 0,
+        What::Settings(Page::Widgets) => {
+            VIEW | EDIT | ICONS | UPDATE | STATS | CLOCK | MEDIA | TIMER | PILL | NOTES | AGENDA | NET | SOUND | POWER | PRIVACY | WEATHER | LIMITS | GITHUB | SCREEN | WALL | APPS | TRAY
+        }
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
 }

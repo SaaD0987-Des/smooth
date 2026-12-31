@@ -34,6 +34,8 @@ pub enum Backdrop {
     Live,
     /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
+    /// A part of the wallpaper as wide as the overlay: where it begins, and how high it is.
+    Strip(CompositionBrush, f32, f32),
     Solid,
 }
 
@@ -44,6 +46,8 @@ pub struct GlassStyle {
     /// The same shadow, softer: for the smoked glass.
     pub shadow_soft: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    /// What the bar alone has behind it, when that is not what everything else has.
+    pub clear: Option<Backdrop>,
 }
 
 impl GlassStyle {
@@ -61,11 +65,15 @@ impl GlassStyle {
             nine.SetSource(layer.brush())?;
             Ok(nine)
         };
-        Ok(GlassStyle { backdrop, shadow: brush(strength)?, shadow_soft: brush(strength * 0.55)?, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow: brush(strength)?, shadow_soft: brush(strength * 0.55)?, shadow_reach: reach, clear: None })
     }
 }
 
 impl GlassStyle {
+    /// For the bar, whose glass may be clearer than the rest.
+    pub fn for_bar(&self) -> GlassStyle {
+        GlassStyle { backdrop: self.clear.clone().unwrap_or_else(|| self.backdrop.clone()), ..self.clone() }
+    }
     /// No backdrop of its own, for glass that is only content on another piece of glass.
     pub fn flat(&self) -> GlassStyle {
         GlassStyle { backdrop: Backdrop::Solid, ..self.clone() }
@@ -235,7 +243,7 @@ impl Glass {
                     self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
                 }
             }
-            Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+            Backdrop::Wallpaper(b) | Backdrop::Strip(b, ..) => self.backdrop.SetBrush(b)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
@@ -248,13 +256,19 @@ impl Glass {
             }
             f.SetIsVisible(live)?;
         }
-        // The wallpaper is drawn as if the sprite were the whole screen.
         let expr = |e: &HSTRING| self.expr(e);
-        if let Backdrop::Wallpaper(_) = s.backdrop {
+        // A picture of the wallpaper stays where it is on the screen; the glass only uncovers it.
+        let across = self.rim.Size()?;
+        let still = match s.backdrop {
+            Backdrop::Wallpaper(_) => Some((0.0, across.Y)),
+            Backdrop::Strip(_, y, high) => Some((y, high)),
+            Backdrop::Live | Backdrop::Solid => None,
+        };
+        if let Some((y, high)) = still {
             self.backdrop.StopAnimation(h!("Offset"))?;
             self.backdrop.StopAnimation(h!("Size"))?;
-            self.backdrop.SetOffset(Vector3::default())?;
-            self.backdrop.SetSize(self.rim.Size()?)?;
+            self.backdrop.SetOffset(Vector3 { X: 0.0, Y: y, Z: 0.0 })?;
+            self.backdrop.SetSize(Vector2 { X: across.X, Y: high })?;
         } else {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;

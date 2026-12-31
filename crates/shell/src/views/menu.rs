@@ -1,4 +1,5 @@
 //! Right-click menus.
+use super::options;
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
@@ -22,6 +23,11 @@ const GAP: f32 = 9.0;
 const QUESTION: char = ' ';
 /// Leaves the place of the icon empty.
 const NONE: char = '\0';
+
+/// Whether it leads to another menu.
+fn deeper(a: &Act) -> bool {
+    matches!(a, Act::Open(What::Menu(Menu::Part(..))))
+}
 
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
@@ -92,7 +98,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             use smooth_core::config::Island;
             // The last island standing cannot be taken away.
             let last = st.cfg.bar.order.iter().filter(|x| st.cfg.bar.shown(**x)).count() <= 1;
-            let remove = if last {
+            let remove = if !st.cfg.bar.shown(*island) {
+                // Asked for in the gallery, about one that is not on the bar.
+                let it = *island;
+                i(g::ADD, tr("Add to the bar"), Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.bar.set_shown(it, true))))
+            } else if last {
                 Some(Item { glyph: g::HIDE, label: tr("Remove from bar").into(), act: Act::None, bad: false, off: true })
             } else {
                 i(g::HIDE, tr("Remove from bar"), Act::RemoveWidget(*island))
@@ -107,6 +117,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if st.update.newer().is_some() {
                 v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
             }
+            let parts = options::PARTS.into_iter().filter(|p| !options::choices(st, *island, *p).is_empty());
+            v.extend(parts.map(|p| i(options::glyph(p), options::name(*island, p), Act::Open(What::Menu(Menu::Part(*island, p))))));
+            if v.last().is_some_and(|l| l.is_some()) {
+                v.push(None);
+            }
             v.extend([
                 remove,
                 i(g::APPS, tr("Widget settings"), Act::Open(What::Settings(page))),
@@ -117,6 +132,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
+            v
+        }
+        Menu::Part(island, part) => {
+            let mut v = vec![i(g::LEFT, tr("Back"), Act::Open(What::Menu(Menu::Widget(*island)))), None];
+            let line = |o: options::Choice| Some(Item { glyph: if o.on { g::CHECK } else { NONE }, label: o.label.into(), act: o.act, bad: false, off: o.off });
+            v.extend(options::choices(st, *island, *part).into_iter().map(line));
             v
         }
         Menu::Language => {
@@ -178,7 +199,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
-    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
+    let w = v.iter().flatten().map(|i| {
+        let words = sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0;
+        words - if i.glyph == QUESTION { 28.0 } else { 0.0 } + if deeper(&i.act) { 20.0 } else { 0.0 }
+    });
     let w = w.fold(120.0, f32::max).min(320.0);
     (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
 }
@@ -197,6 +221,7 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;
         }
+        let more = deeper(&i.act);
         if !i.off {
             ui.spot(r, &i.label, 11.0, i.act);
         }
@@ -224,6 +249,9 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             );
         }
         q.cut_left(12.0);
+        if more {
+            ui.p.icon(g::RIGHT, q.cut_right(14.0), 11.0, c.dim);
+        }
         ui.text(&i.label, q, 13.0, 400, col);
     }
 }
