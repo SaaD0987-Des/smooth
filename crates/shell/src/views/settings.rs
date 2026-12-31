@@ -271,6 +271,9 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Capture => tr("Screenshot"),
         Island::Coin => tr("Crypto"),
         Island::Leetcode => "LeetCode",
+        Island::Claude => "Claude",
+        Island::Chatgpt => "ChatGPT",
+        Island::Inbox => tr("GitHub inbox"),
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
