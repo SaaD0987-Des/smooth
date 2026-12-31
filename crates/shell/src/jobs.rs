@@ -1,4 +1,5 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::state::{Hub, Trouble};
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -61,6 +62,7 @@ pub enum Msg {
     /// The last day of a coin, if somebody said.
     Coin(smooth_core::config::Coin, Option<feeds::CoinDay>),
     Leet(Option<feeds::Leet>),
+    Hub(Hub),
     /// How many things are in the recycle bin, and how large they are.
     Bin(Option<(u64, u64)>),
     Limits(Vec<Plan>, Found),
@@ -158,6 +160,8 @@ pub fn clips(link: &Link) -> Sender<()> {
             let from = os::clipboard::owner_program().unwrap_or_default();
             let plain = |kind| Some(Copied { kind, picture: None, small: None });
             let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
+                // The stash is a file that anybody can read.
+                os::clipboard::Clip::Text(t) if feeds::is_github_key(&t) => None,
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
@@ -410,6 +414,47 @@ pub fn leetcode(link: &Link, user: &str) {
         let today = Date::of(os::util::now());
         link.send(Msg::Leet(os::web::post("https://leetcode.com/graphql", &ask).ok().and_then(|j| feeds::leetcode(&j, today))));
     });
+}
+/// What the key to GitHub is called in the Credential Manager.
+const GITHUB: &str = "github";
+static HUB: AtomicU64 = AtomicU64::new(0);
+/// Look at what waits on GitHub. A new key is tried first, and kept only if it works.
+pub fn hub(link: &Link, new: Option<String>) {
+    let link = link.clone();
+    let turn = HUB.fetch_add(1, SeqCst) + 1;
+    thread("github inbox", move || {
+        let fresh = new.is_some();
+        let key = new.or_else(|| os::vault::read(GITHUB));
+        let found = key.as_deref().map(inbox);
+        // Disconnected, or tried again, in the meantime.
+        if HUB.load(SeqCst) != turn {
+            return;
+        }
+        let now = match (found, key) {
+            (Some(Ok(_)), Some(k)) if fresh && os::vault::keep(GITHUB, &k).is_err() => Hub::Failed(Trouble::Vault, false),
+            (Some(Ok(i)), _) => Hub::On(i),
+            (Some(Err(t)), _) => Hub::Failed(t, !fresh),
+            (None, _) => Hub::Off,
+        };
+        link.send(Msg::Hub(now));
+    });
+}
+/// Forget the key. `true` when there is none any more.
+pub fn forget_hub() -> bool {
+    HUB.fetch_add(1, SeqCst);
+    os::vault::forget(GITHUB)
+}
+fn inbox(key: &str) -> Result<feeds::Inbox, Trouble> {
+    const QUERY: &str = "query { viewer { login pullRequests(states: OPEN) { totalCount } repositories(first: 100, ownerAffiliations: OWNER, isFork: false, orderBy: {field: STARGAZERS, direction: DESC}) { nodes { stargazerCount } } } }";
+    let why = |e: os::Error| match os::web::refused(&e) {
+        Some(401) => Trouble::Key,
+        Some(403 | 404) => Trouble::Scope,
+        _ => Trouble::Silence,
+    };
+    let ask = serde_json::json!({ "query": QUERY }).to_string();
+    let account = os::web::post_as(key, "https://api.github.com/graphql", &ask).map_err(why)?;
+    let notes = os::web::get_as(key, "https://api.github.com/notifications?per_page=50").map_err(why)?;
+    feeds::inbox(&account, &notes).ok_or(Trouble::Silence)
 }
 pub fn bin(link: &Link) {
     let link = link.clone();

@@ -185,6 +185,15 @@ impl App {
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
             }
+            Act::HubOff => {
+                if jobs::forget_hub() {
+                    self.st.hub = Hub::Off;
+                    self.cancel(Tick::Hub);
+                    self.dirty |= topic::VIEW;
+                } else {
+                    self.say(tr("That did not work"), "");
+                }
+            }
             Act::EmptyBin => {
                 self.expect();
                 jobs::empty_bin(&self.link);
@@ -692,6 +701,17 @@ impl App {
                     });
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
+                }
+            }
+            Field::Token => {
+                if smooth_core::feeds::is_github_key(&text) {
+                    clear(self);
+                    self.set_field(None);
+                    self.st.hub = Hub::Checking;
+                    jobs::hub(&self.link, Some(text));
+                    self.dirty |= topic::VIEW;
+                } else if !text.is_empty() {
+                    self.say(tr("That is not a GitHub token"), tr("It starts with ghp_"));
                 }
             }
             Field::Name | Field::Font | Field::Github | Field::Leetcode => self.set_field(None),

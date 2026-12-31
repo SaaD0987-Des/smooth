@@ -69,6 +69,8 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    /// What waits on GitHub.
+    Hub,
     /// The price of the coin.
     Coin,
     Leet,
@@ -366,7 +368,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Coin, Tick::Leet, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Hub, Tick::Coin, Tick::Leet, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -695,6 +697,15 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Hub => {
+                // A new key that is just being tried comes first.
+                if self.st.hub != Hub::Checking {
+                    jobs::hub(&self.link, None);
+                }
+                if self.st.cfg.bar.shown(Island::Inbox) {
+                    self.after(Tick::Hub, 5 * 60_000);
+                }
+            }
             Tick::Coin => {
                 if self.st.cfg.bar.shown(Island::Coin) {
                     jobs::coin(&self.link, self.st.cfg.widgets.coin);
@@ -715,7 +726,8 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.shown(Island::Ai) { 60_000 } else { 600_000 });
+                let seen = [Island::Ai, Island::Claude, Island::Chatgpt].iter().any(|i| self.st.cfg.bar.shown(*i));
+                self.after(Tick::Limits, if seen { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1164,6 +1176,14 @@ impl App {
             Msg::Leet(l) => {
                 if let Some(l) = l {
                     st.leet = Some(l);
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Hub(h) => {
+                // Without an answer the last numbers stay.
+                let silent = h == Hub::Failed(Trouble::Silence, true) && matches!(st.hub, Hub::On(_));
+                if !silent && st.hub != h {
+                    st.hub = h;
                     self.dirty |= topic::VIEW;
                 }
             }
@@ -1913,6 +1933,10 @@ impl App {
             }
             What::Settings(_) => {
                 self.st.drafts.insert(Field::Widgets, TextBox::default());
+                self.st.drafts.remove(&Field::Token);
+                if self.st.hub == Hub::Failed(Trouble::Silence, true) {
+                    self.later(Tick::Hub, 0);
+                }
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Leetcode, &c.feeds.leetcode)] {
                     self.st.drafts.insert(f, TextBox::new(t));
@@ -1962,6 +1986,7 @@ impl App {
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
         self.st.drafts.remove(&Field::WifiPassword);
+        self.st.drafts.remove(&Field::Token);
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
@@ -2360,7 +2385,11 @@ impl App {
         if now.general.updates && !was.general.updates {
             self.look_for_update();
         }
+        if now.bar.shown(Island::Inbox) && !was.bar.shown(Island::Inbox) {
+            self.later(Tick::Hub, 0);
+        }
         if was.bar.disabled != now.bar.disabled {
+            self.after(Tick::Limits, 0);
             self.look_at_files();
         }
         if was.widgets.coin != now.widgets.coin || now.bar.shown(Island::Coin) && !was.bar.shown(Island::Coin) {

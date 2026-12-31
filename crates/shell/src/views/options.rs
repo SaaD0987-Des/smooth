@@ -182,6 +182,18 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
             let all: Vec<_> = Coin::ALL.iter().map(|x| (x.code(), *x)).collect();
             radio(w.coin, &all, |c, v| c.widgets.coin = v)
         }
+        (Part::Look, Island::Claude) => {
+            let all = [(tr("Everything"), PlanLook::Full), (tr("Numbers"), PlanLook::Numbers), (tr("Only rings"), PlanLook::Rings)];
+            radio(w.claude, &all, |c, v| c.widgets.claude = v)
+        }
+        (Part::Look, Island::Chatgpt) => {
+            let all = [(tr("Everything"), PlanLook::Full), (tr("Numbers"), PlanLook::Numbers), (tr("Only rings"), PlanLook::Rings)];
+            radio(w.chatgpt, &all, |c, v| c.widgets.chatgpt = v)
+        }
+        (Part::Look, Island::Inbox) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the number"), ThemeLook::Icon)];
+            radio(w.inbox, &all, |c, v| c.widgets.inbox = v)
+        }
         (Part::Look, Island::Ai) => {
             let all = [(tr("Only rings"), Detail::Rings), (tr("Numbers"), Detail::Numbers), (tr("Names too"), Detail::Names)];
             radio(st.cfg.ai.detail, &all, |c, v| c.ai.detail = v)

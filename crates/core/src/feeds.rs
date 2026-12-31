@@ -150,6 +150,30 @@ pub fn leetcode(json: &str, today: Date) -> Option<Leet> {
     Some(Leet { solved: count("All"), easy: count("Easy"), medium: count("Medium"), hard: count("Hard"), streak })
 }
 
+/// What waits for somebody on GitHub.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Inbox {
+    pub login: String,
+    /// Not more than one page of them, which is 50.
+    pub unread: u32,
+    pub pulls: u32,
+    pub stars: u32,
+}
+/// From the answer about the account, and the list of unread notifications.
+pub fn inbox(account: &str, notes: &str) -> Option<Inbox> {
+    let v: Value = serde_json::from_str(account).ok()?;
+    let notes: Value = serde_json::from_str(notes).ok()?;
+    let me = &v["data"]["viewer"];
+    let stars: u64 = me["repositories"]["nodes"].as_array().into_iter().flatten().filter_map(|r| r["stargazerCount"].as_u64()).sum();
+    Some(Inbox { login: me["login"].as_str()?.into(), unread: notes.as_array()?.len() as u32, pulls: me["pullRequests"]["totalCount"].as_u64().unwrap_or(0) as u32, stars: stars as u32 })
+}
+/// Whether a text is a key to somebody's GitHub account. Such a thing is never kept with what was copied.
+pub fn is_github_key(s: &str) -> bool {
+    let s = s.trim();
+    let plain = s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    plain && (36..=255).contains(&s.len()) && ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"].iter().any(|p| s.starts_with(p))
+}
+
 /// What one US dollar is worth in other currencies, by their codes.
 pub fn rates(json: &str) -> Option<std::collections::BTreeMap<String, f64>> {
     let v: Value = serde_json::from_str(json).ok()?;
@@ -229,6 +253,19 @@ mod tests {
         assert_eq!(weather(json).unwrap().sun, Some((7 * 60 + 41, 15 * 60 + 32)));
         assert_eq!(weather(&json.replace("sunset", "other")).unwrap().sun, None);
         assert_eq!(weather(&json.replace("T15:32", "T00:00")).unwrap().sun, None);
+    }
+    #[test]
+    fn reads_the_inbox_of_github() {
+        let account = r#"{"data":{"viewer":{"login":"ada","pullRequests":{"totalCount":2},"repositories":{"nodes":[{"stargazerCount":5},{"stargazerCount":3}]}}}}"#;
+        assert_eq!(inbox(account, r#"[{"id":"1"},{"id":"2"},{"id":"3"}]"#), Some(Inbox { login: "ada".into(), unread: 3, pulls: 2, stars: 8 }));
+        assert_eq!(inbox(account, r#"{"message":"no"}"#), None);
+        assert_eq!(inbox(r#"{"data":null}"#, "[]"), None);
+    }
+    #[test]
+    fn knows_a_key_of_github() {
+        let key = format!("ghp_{}", "a".repeat(36));
+        assert!(is_github_key(&key) && is_github_key(&format!(" {key}\n")));
+        assert!(!is_github_key("ghp_short") && !is_github_key(&format!("{key} and more")) && !is_github_key(&"a".repeat(40)));
     }
     #[test]
     fn reads_a_day_of_a_coin() {

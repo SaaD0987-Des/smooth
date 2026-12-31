@@ -320,6 +320,9 @@ fn island_sub(i: Island) -> &'static str {
         Island::Capture => tr("Captures the screen, a window or a part of it"),
         Island::Coin => tr("The price of a coin and its last 24 hours"),
         Island::Leetcode => tr("Problems solved and your streak"),
+        Island::Claude => tr("The limits of your Claude plan"),
+        Island::Chatgpt => tr("Codex limits of your ChatGPT plan"),
+        Island::Inbox => tr("Unread notifications, open pull requests and stars"),
         Island::Tray => tr("Only while pinned tray icons are running"),
         Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
     }
@@ -372,6 +375,51 @@ fn app_names_pick(l: &mut List, cfg: &Config) {
     let now = cfg.bar.names();
     let items = [(tr("Hover"), AppNames::Hover), (tr("Always"), AppNames::Always), (tr("Never"), AppNames::Never)];
     l.choose(tr("App names"), "", &items.into_iter().map(|(n, v)| (n.to_string(), now == v, Act::Set(Rc::new(move |c: &mut Config| c.bar.app_names = Some(v))))).collect::<Vec<_>>());
+}
+
+/// Accounts with a button to connect them, and another to let go of them.
+fn account_rows(l: &mut List) {
+    let st = l.ui.st;
+    let ai = &st.cfg.ai;
+    let (connect, disconnect) = (tr("Connect account"), tr("Disconnect account"));
+    l.section(tr("Connected accounts"));
+
+    if ai.claude && (st.claude_ready || st.found.claude) {
+        let now = super::accounts::detail(st, Island::Claude);
+        l.button("Claude", if now.is_empty() { tr("Connected: limits update while you use it") } else { &now }, disconnect, Act::Claude(Claude::Off));
+    } else {
+        // Without Claude Code there may still be the app.
+        let way = if st.found.claude && !st.claude_ready { Claude::App } else { Claude::Code };
+        l.button("Claude", tr("Reads your limits from Claude Code, never your account"), connect, Act::Claude(way));
+    }
+
+    if ai.codex {
+        let now = super::accounts::detail(st, Island::Chatgpt);
+        l.button("ChatGPT", if now.is_empty() { tr("No limits yet. Codex writes them down while you use it") } else { &now }, disconnect, Act::Set(Rc::new(|c: &mut Config| c.ai.codex = false)));
+    } else {
+        l.button("ChatGPT", tr("Reads what Codex writes down on this PC, no key needed"), connect, Act::Set(Rc::new(|c: &mut Config| c.ai.codex = true)));
+    }
+
+    let why = |t: Trouble| match t {
+        Trouble::Key => tr("GitHub does not know this token"),
+        Trouble::Scope => tr("This token may not read notifications"),
+        Trouble::Silence => tr("GitHub does not answer"),
+        Trouble::Vault => tr("Windows did not keep the token"),
+    };
+    let sub = match &st.hub {
+        Hub::On(n) => return l.button(&format!("GitHub · {}", n.login), &super::accounts::detail(st, Island::Inbox), disconnect, Act::HubOff),
+        Hub::Failed(t, true) => return l.button("GitHub", why(*t), disconnect, Act::HubOff),
+        Hub::Checking => {
+            l.row("GitHub", tr("Asking GitHub…"), 0.0);
+            return;
+        }
+        Hub::Failed(t, false) => why(*t),
+        Hub::Off => tr("A classic token with only the notifications scope"),
+    };
+    l.field("GitHub", sub, Field::Token, "ghp_…");
+    l.button(tr("Connect GitHub"), tr("The token goes only into the Credential Manager of Windows"), connect, Act::Submit(Field::Token));
+    let page = "https://github.com/settings/tokens/new?scopes=notifications&description=Smooth";
+    l.button(tr("Create a token"), tr("Opens GitHub with the right box ticked"), tr("Open"), Act::Url(page.into()));
 }
 
 fn rows(l: &mut List, p: Page) {
@@ -682,6 +730,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
         Page::Feeds => {
+            account_rows(l);
             l.section(tr("Weather"));
             match &cfg.weather.town {
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
@@ -707,7 +756,7 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
-            l.section(tr("Accounts"));
+            l.section(tr("Public profiles"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
             l.field("LeetCode", tr("Shows public statistics of this user"), Field::Leetcode, tr("User name"));
             l.section(tr("Currency"));
@@ -722,6 +771,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.note(tr("The currency widget asks ExchangeRate-API for rates while it is on the bar."));
             l.note(tr("In the same way the crypto widget asks Binance, and the LeetCode widget asks leetcode.com."));
+            l.note(tr("Keys of connected accounts are kept in the Credential Manager of Windows, never in the settings or the stash. The GitHub key is sent only to GitHub."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

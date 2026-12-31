@@ -1,4 +1,5 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
+pub mod accounts;
 pub mod bar;
 pub mod clips;
 pub mod daily;
@@ -106,7 +107,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Agenda | I::DayLine) => AGENDA | CLOCK | WEATHER,
         What::Island(I::Whatsapp) => NOTES | ICONS | APPS,
         What::Island(I::Recent) => SEARCH | ICONS,
-        What::Island(I::Currency | I::Bin | I::Search | I::Capture | I::Coin | I::Leetcode) => VIEW,
+        What::Island(I::Currency | I::Bin | I::Search | I::Capture | I::Coin | I::Leetcode | I::Inbox) => VIEW,
+        What::Island(I::Claude | I::Chatgpt) => LIMITS | CLOCK,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,

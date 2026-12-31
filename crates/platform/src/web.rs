@@ -29,7 +29,19 @@ pub fn get(url: &str) -> Result<String> {
 }
 /// Send a question in JSON and get the answer.
 pub fn post(url: &str, json: &str) -> Result<String> {
-    ask(url, Some(json), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+    ask(url, Some(json), None, LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+/// The same two for somebody with a key. It is sent to that address and not on to any other.
+pub fn get_as(key: &str, url: &str) -> Result<String> {
+    ask(url, None, Some(key), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+pub fn post_as(key: &str, url: &str, json: &str) -> Result<String> {
+    ask(url, Some(json), Some(key), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+/// The number the server has refused with, if it has answered at all.
+pub fn refused(e: &Error) -> Option<u32> {
+    let code = e.code().0 as u32;
+    (code >> 16 == 0x8019).then_some(code & 0xffff)
 }
 /// The server has answered that there is no such thing.
 pub fn missing(e: &Error) -> bool {
@@ -41,10 +53,10 @@ fn status(code: u32) -> HRESULT {
 
 /// Not more than about `limit` bytes. `so_far` hears how many there are.
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
-    ask(url, None, limit, so_far)
+    ask(url, None, None, limit, so_far)
 }
-/// With `body` that is sent along, as JSON.
-fn ask(url: &str, body: Option<&str>, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+/// With `body` that is sent along, as JSON. With `key` it is asked in somebody's name.
+fn ask(url: &str, body: Option<&str>, key: Option<&str>, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
@@ -68,12 +80,20 @@ fn ask(url: &str, body: Option<&str>, limit: usize, mut so_far: impl FnMut(usize
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
         let how = if body.is_some() { w!("POST") } else { w!("GET") };
         let r = Handle::new(WinHttpOpenRequest(c.0, how, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        let mut head = String::new();
+        if body.is_some() {
+            head += "Content-Type: application/json\r\n";
+        }
+        if let Some(k) = key {
+            // Wherever the server would send us on to, the key is not for them.
+            WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))?;
+            head += &format!("Authorization: Bearer {k}\r\n");
+        }
+        let head: Vec<u16> = head.encode_utf16().collect();
+        let head = if head.is_empty() { None } else { Some(&head[..]) };
         match body {
-            Some(b) => {
-                let kind: Vec<u16> = "Content-Type: application/json".encode_utf16().collect();
-                WinHttpSendRequest(r.0, Some(&kind), Some(b.as_ptr() as _), b.len() as u32, b.len() as u32, 0)?;
-            }
-            None => WinHttpSendRequest(r.0, None, None, 0, 0, 0)?,
+            Some(b) => WinHttpSendRequest(r.0, head, Some(b.as_ptr() as _), b.len() as u32, b.len() as u32, 0)?,
+            None => WinHttpSendRequest(r.0, head, None, 0, 0, 0)?,
         }
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);

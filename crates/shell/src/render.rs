@@ -60,7 +60,7 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
-        if matches!(name, "widgets-time" | "widgets-system" | "widgets-daily" | "widgets-tools") {
+        if matches!(name, "widgets-time" | "widgets-system" | "widgets-daily" | "widgets-tools" | "widgets-accounts") {
             let (w, h, bgra) = looks(&gfx, &mut st, name, scale)?;
             let out = args.get(1).map_or("out.png", |s| s.as_str());
             os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra })?;
@@ -500,6 +500,9 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn looks(gfx: &Rc<Gfx>, st: &mut State, name: &str, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let mut rows = vec![(Island::Clock, false), (Island::Clock, true), (Island::World, false), (Island::Date, false), (Island::Progress, false), (Island::Weather, false)];
+    if name == "widgets-accounts" {
+        rows = views::accounts::ALL.map(|i| (i, false)).to_vec();
+    }
     if name == "widgets-tools" {
         rows = views::tools::ALL.map(|i| (i, false)).to_vec();
     }
@@ -692,6 +695,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.coin = Some((smooth_core::config::Coin::Btc, smooth_core::feeds::CoinDay { price: 1234.5, change: 0.021, line }));
     st.leet = Some(smooth_core::feeds::Leet { solved: 148, easy: 80, medium: 60, hard: 8, streak: 12 });
     st.bin = Some((14, 320 << 20));
+    st.hub = Hub::On(smooth_core::feeds::Inbox { login: "ada".into(), unread: 4, pulls: 2, stars: 128 });
     st.rates = Some([("USD", 1.0), ("EUR", 0.92)].map(|r| (r.0.to_string(), r.1)).into());
     let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note {
         id,

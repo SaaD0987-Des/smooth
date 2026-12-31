@@ -18,7 +18,7 @@ pub(super) fn paint(f: &mut Flow, st: &State, i: Island) {
         Island::Capture => capture(f, st),
         Island::Coin => coin(f, st),
         Island::Leetcode => leetcode(f, st),
-        _ => {}
+        _ => super::accounts::paint(f, st, i),
     }
 }
 
@@ -29,7 +29,7 @@ pub(super) fn detail(st: &State, i: Island) -> String {
         Island::Capture => tr("Screenshot").into(),
         Island::Coin => format!("{} / USDT · {}", st.cfg.widgets.coin.code(), tr("Prices by Binance")),
         Island::Leetcode => st.leet.map_or(String::from("LeetCode"), |l| format!("{} {}, {} {}, {} {}, {} {}", tr("Easy"), l.easy, tr("Medium"), l.medium, tr("Hard"), l.hard, tr("Streak"), l.streak)),
-        _ => String::new(),
+        _ => super::accounts::detail(st, i),
     }
 }
 

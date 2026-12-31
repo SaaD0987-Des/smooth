@@ -5,7 +5,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{CoinDay, Leet, Town, Weather};
+use smooth_core::feeds::{CoinDay, Inbox, Leet, Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
@@ -151,6 +151,37 @@ pub enum Field {
     Clips,
     /// The search in the gallery of widgets.
     Widgets,
+    /// The key to a GitHub account, until it is tried.
+    Token,
+}
+impl Field {
+    /// Never shown, read out or copied.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::Token)
+    }
+}
+
+/// Why there is nothing from GitHub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// It does not know the key.
+    Key,
+    /// The key does not open the notifications.
+    Scope,
+    Silence,
+    /// Windows did not keep the key.
+    Vault,
+}
+/// The connection to a GitHub account. The key itself is only in the Credential Manager.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Hub {
+    #[default]
+    Off,
+    /// A new key is being tried.
+    Checking,
+    On(Inbox),
+    /// What is wrong, and whether there is a key all the same.
+    Failed(Trouble, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -240,6 +271,8 @@ pub enum Act {
     Watch(WatchKey),
     /// Mute the microphone, or not any more.
     Mic,
+    /// Forget the key to GitHub.
+    HubOff,
     /// Empty the recycle bin, once Windows has asked.
     EmptyBin,
     /// Open the note in the program for such files.
@@ -523,6 +556,7 @@ pub struct State {
     pub rates: Option<BTreeMap<String, f64>>,
     pub coin: Option<(smooth_core::config::Coin, CoinDay)>,
     pub leet: Option<Leet>,
+    pub hub: Hub,
     /// How many things are in the recycle bin, and how large they are.
     pub bin: Option<(u64, u64)>,
 
@@ -623,6 +657,7 @@ impl State {
             rates: None,
             coin: None,
             leet: None,
+            hub: Hub::Off,
             bin: None,
             tab: Tab::Stash,
             day: Date::of(now),

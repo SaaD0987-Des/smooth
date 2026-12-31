@@ -136,6 +136,7 @@ choice!(
 );
 choice!(RecentLook { Icons, Names });
 choice!(CoinLook { Full, Price });
+choice!(PlanLook { Full, Numbers, Rings });
 choice!(
     /// The coins whose price can be shown.
     Coin { Btc, Eth, Bnb, Sol, Xrp, Doge, Ada, Ltc }
@@ -315,6 +316,9 @@ pub enum Island {
     Capture,
     Coin,
     Leetcode,
+    Claude,
+    Chatgpt,
+    Inbox,
     Tray,
     ShowDesktop,
 }
@@ -364,6 +368,9 @@ impl Island {
         Island::Capture,
         Island::Coin,
         Island::Leetcode,
+        Island::Claude,
+        Island::Chatgpt,
+        Island::Inbox,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -540,7 +547,7 @@ impl Bar {
     pub const ICON_SPACING_DEFAULT: f32 = 8.0;
 
     /// The order a new bar starts with, and the one a reset of the order goes back to.
-    pub const DEFAULT_ORDER: [Island; 45] = [
+    pub const DEFAULT_ORDER: [Island; 48] = [
         Island::Apps,
         Island::Pill,
         Island::Disk,
@@ -584,6 +591,9 @@ impl Bar {
         Island::Capture,
         Island::Coin,
         Island::Leetcode,
+        Island::Claude,
+        Island::Chatgpt,
+        Island::Inbox,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -707,6 +717,9 @@ pub struct Widgets {
     pub capture: ThemeLook,
     pub coin: Coin,
     pub coin_look: CoinLook,
+    pub claude: PlanLook,
+    pub chatgpt: PlanLook,
+    pub inbox: ThemeLook,
 }
 
 impl Default for Widgets {
@@ -749,6 +762,9 @@ impl Default for Widgets {
             capture: ThemeLook::Full,
             coin: Coin::Btc,
             coin_look: CoinLook::Full,
+            claude: PlanLook::Full,
+            chatgpt: PlanLook::Full,
+            inbox: ThemeLook::Full,
         }
     }
 }
@@ -1513,6 +1529,13 @@ mod tests {
         assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
         assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
         assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn account_widgets_come_switched_off() {
+        let c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"show-desktop\"]\ndisabled = []\n[widgets]\nclaude = \"rings\"\n");
+        assert!([Island::Claude, Island::Chatgpt, Island::Inbox].iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
+        assert_eq!((c.widgets.claude, c.widgets.chatgpt), (PlanLook::Rings, PlanLook::Full));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

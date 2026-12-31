@@ -1,5 +1,5 @@
 //! The bar: the islands and the pill at rest.
-use super::{daily, faces, system, tools};
+use super::{accounts, daily, faces, system, tools};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -136,6 +136,8 @@ pub fn connected(st: &State, i: Island) -> bool {
         Island::Currency => st.rates.is_some(),
         Island::Coin => st.coin.is_some(),
         Island::Leetcode => st.leet.is_some(),
+        Island::Claude | Island::Chatgpt => accounts::plan_of(st, i).is_some(),
+        Island::Inbox => matches!(st.hub, Hub::On(_)),
         _ => true,
     }
 }
@@ -224,6 +226,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Capture => go("Screenshot", Act::Url("ms-screenclip:".into())),
         Island::Coin => go("Crypto", tools::market(st)),
         Island::Leetcode => Some(("LeetCode".into(), tools::profile(st))),
+        Island::Claude => Some(("Claude".into(), accounts::target(st, i))),
+        Island::Chatgpt => Some(("ChatGPT".into(), accounts::target(st, i))),
+        Island::Inbox => Some((tr("GitHub inbox").into(), accounts::target(st, i))),
         // The others are made of buttons.
         _ => None,
     }

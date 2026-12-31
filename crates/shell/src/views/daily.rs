@@ -59,7 +59,8 @@ pub(super) fn detail(st: &State, i: Island) -> String {
 }
 /// Whether it says more when pointed at.
 pub(super) fn wordless(i: Island) -> bool {
-    matches!(i, Island::Agenda | Island::DayLine | Island::Currency | Island::Search | Island::Capture | Island::Coin | Island::Leetcode)
+    let tools = matches!(i, Island::Search | Island::Capture | Island::Coin | Island::Leetcode | Island::Claude | Island::Chatgpt | Island::Inbox);
+    tools || matches!(i, Island::Agenda | Island::DayLine | Island::Currency)
 }
 
 /// A button that is only an icon.
