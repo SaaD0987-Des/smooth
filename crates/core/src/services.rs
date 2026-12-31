@@ -57,19 +57,8 @@ const PAGES: usize = 10;
 const SHORT_PAGES: usize = 30;
 
 impl Service {
-    pub const ALL: [Service; 11] = [
-        Service::Deepseek,
-        Service::Stripe,
-        Service::Polar,
-        Service::Lemon,
-        Service::Gumroad,
-        Service::Youtube,
-        Service::Plausible,
-        Service::Datafast,
-        Service::Dub,
-        Service::Linear,
-        Service::Resend,
-    ];
+    pub const ALL: [Service; 11] =
+        [Service::Deepseek, Service::Stripe, Service::Polar, Service::Lemon, Service::Gumroad, Service::Youtube, Service::Plausible, Service::Datafast, Service::Dub, Service::Linear, Service::Resend];
     pub fn island(self) -> Island {
         match self {
             Service::Deepseek => Island::Deepseek,
