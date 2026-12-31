@@ -11,10 +11,11 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, PlayerLook, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
+use smooth_core::services::Service;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -69,6 +70,15 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    /// The services with a key.
+    Ties,
+    /// What waits on GitHub.
+    Hub,
+    /// The price of the coin.
+    Coin,
+    Leet,
+    /// What money is worth.
+    Rates,
     Limits,
     Agents,
     /// Is there a new version?
@@ -239,6 +249,8 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// When the file of the note was last written.
+    note_at: Option<std::time::SystemTime>,
     quit: bool,
 }
 
@@ -337,6 +349,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            note_at: None,
             quit: false,
         };
         a.tidy();
@@ -358,7 +371,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Hub, Tick::Ties, Tick::Coin, Tick::Leet, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -499,7 +512,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TopCpu | Island::TopMemory);
         // The gallery shows all of them, on the bar or not.
         let gallery = self.panel() == Some(&What::Settings(Page::Widgets));
         let stats = gallery || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.cfg.bar.shown(*i));
@@ -525,7 +538,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing || (gallery || bar && self.st.cfg.bar.shown(Island::Status)) && self.st.cfg.bar.clock_seconds {
+        } else if home && playing || self.st.cfg.counts_seconds(bar, gallery) || bar && playing && self.song_moves() || self.st.watch.since.is_some() && self.watched(bar) {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -559,17 +572,19 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.look_at_files();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                if self.st.cfg.bar.clock_seconds {
+                if self.st.cfg.bar.clock_seconds || self.st.cfg.widgets.clock_seconds {
                     self.st.now = util::local_now();
                     self.dirty |= topic::CLOCK;
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                let song = self.song_moves() || self.panel() == Some(&What::Home);
+                self.dirty |= topic::TIMER | if song { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -582,11 +597,7 @@ impl App {
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar || gallery,
                     disk_activity: widget == Some(Island::Disk) || (disk_bar || gallery) && self.st.cfg.bar.disk == DiskShows::Activity,
-                    top: match widget {
-                        Some(Island::Memory) => Some(true),
-                        Some(Island::Cpu) => Some(false),
-                        _ => None,
-                    },
+                    top: gallery || matches!(widget, Some(Island::Memory | Island::Cpu)) || bar && self.top_on_bar(),
                 };
                 let _ = self.to.stats.send(ask);
             }
@@ -608,6 +619,7 @@ impl App {
             Tick::Land => self.land(),
             Tick::Level => self.level(),
             Tick::Windows => {
+                self.typing();
                 self.windows();
                 self.look_around();
             }
@@ -621,6 +633,8 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                self.read_note();
+                self.typing();
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
@@ -686,9 +700,50 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Ties => {
+                for s in Service::ALL {
+                    // A new key that is just being tried comes first.
+                    if self.st.ties.get(&s) != Some(&Tie::Checking) {
+                        let c = &self.st.cfg;
+                        jobs::tie(&self.link, s, None, s.site(&c.feeds).to_string(), s.asked(&c.bar));
+                    }
+                }
+                if self.st.cfg.bar.shown(Island::Opencode) {
+                    jobs::opencode(&self.link);
+                }
+                self.after(Tick::Ties, 15 * 60_000);
+            }
+            Tick::Hub => {
+                // A new key that is just being tried comes first.
+                if self.st.hub != Hub::Checking {
+                    jobs::hub(&self.link, None);
+                }
+                if self.st.cfg.bar.shown(Island::Inbox) {
+                    self.after(Tick::Hub, 5 * 60_000);
+                }
+            }
+            Tick::Coin => {
+                if self.st.cfg.bar.shown(Island::Coin) {
+                    jobs::coin(&self.link, self.st.cfg.widgets.coin);
+                    self.after(Tick::Coin, 5 * 60_000);
+                }
+            }
+            Tick::Leet => {
+                if self.st.cfg.bar.shown(Island::Leetcode) && !self.st.cfg.feeds.leetcode.is_empty() {
+                    jobs::leetcode(&self.link, &self.st.cfg.feeds.leetcode);
+                    self.after(Tick::Leet, 60 * 60_000);
+                }
+            }
+            Tick::Rates => {
+                if self.st.cfg.bar.shown(Island::Currency) || self.st.cfg.bar.shown(Island::Revenue) {
+                    jobs::rates(&self.link);
+                    self.after(Tick::Rates, 6 * 60 * 60_000);
+                }
+            }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.shown(Island::Ai) { 60_000 } else { 600_000 });
+                let seen = [Island::Ai, Island::Claude, Island::Chatgpt].iter().any(|i| self.st.cfg.bar.shown(*i));
+                self.after(Tick::Limits, if seen { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -771,7 +826,8 @@ impl App {
             }
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
-                if self.st.cfg.feeds.clipboard {
+                // While a key is being entered, what is copied is most likely that key.
+                if self.st.cfg.feeds.clipboard && self.st.tying.is_none() {
                     let _ = self.to.clips.send(());
                 }
             }
@@ -1032,7 +1088,7 @@ impl App {
                 }
                 st.stats = s;
                 if let Some(t) = top {
-                    st.top = t;
+                    (st.top, st.top_memory) = t;
                 }
                 self.dirty |= topic::STATS;
             }
@@ -1127,6 +1183,59 @@ impl App {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
             }
+            Msg::Coin(which, day) => {
+                // Another one may have been chosen in the meantime.
+                if let Some(day) = day.filter(|_| which == st.cfg.widgets.coin) {
+                    st.coin = Some((which, day));
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Leet(l) => {
+                if let Some(l) = l {
+                    st.leet = Some(l);
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Tie(s, now) => {
+                // Without an answer, or a reason to ask, the last numbers stay.
+                let had = matches!(st.ties.get(&s), Some(Tie::On(_)));
+                let nothing_new = had && matches!(now, Some(Tie::Kept | Tie::Failed(Trouble::Silence, true)));
+                if !nothing_new && st.ties.get(&s) != now.as_ref() {
+                    match now {
+                        Some(t) => st.ties.insert(s, t),
+                        None => st.ties.remove(&s),
+                    };
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Opencode(r) => {
+                if st.opencode != r {
+                    st.opencode = r;
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Hub(h) => {
+                // Without an answer the last numbers stay.
+                let silent = h == Hub::Failed(Trouble::Silence, true) && matches!(st.hub, Hub::On(_));
+                if !silent && st.hub != h {
+                    st.hub = h;
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Bin(b) => {
+                if st.bin != b {
+                    st.bin = b;
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Rates(r) => match r {
+                Some(r) => {
+                    st.rates = Some(r);
+                    self.dirty |= topic::VIEW;
+                }
+                // Asked too often, it wants to be left alone for a while.
+                None => self.later(Tick::Rates, 30 * 60_000),
+            },
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
@@ -1630,6 +1739,54 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
     }
 
+    /// Whether a widget on the bar shows the hungriest apps.
+    fn top_on_bar(&self) -> bool {
+        self.st.cfg.bar.shown(Island::TopCpu) || self.st.cfg.bar.shown(Island::TopMemory)
+    }
+    /// Ask again for the files and the recycle bin, where the bar shows them.
+    fn look_at_files(&self) {
+        if self.st.cfg.bar.shown(Island::Recent) {
+            jobs::recent(&self.link);
+        }
+        if self.st.cfg.bar.shown(Island::Bin) {
+            jobs::bin(&self.link);
+        }
+    }
+    /// Whether the bar shows how far the song is.
+    fn song_moves(&self) -> bool {
+        self.st.cfg.bar.shown(Island::Player) && matches!(self.st.cfg.widgets.player, PlayerLook::Round | PlayerLook::Line)
+    }
+    /// Whether the stopwatch can be seen, on the bar or in its panel.
+    fn watched(&self, bar: bool) -> bool {
+        bar && self.st.cfg.bar.shown(Island::Stopwatch) || self.panel() == Some(&What::Widget(Island::Stopwatch))
+    }
+    /// Read the note again if somebody has changed it.
+    fn read_note(&mut self) {
+        if !self.st.cfg.bar.shown(Island::Note) {
+            return;
+        }
+        let path = file("note.txt");
+        let at = path.metadata().and_then(|m| m.modified()).ok();
+        if at == self.note_at {
+            return;
+        }
+        match std::fs::read(&path) {
+            Ok(b) => self.st.note = String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string(),
+            // Another program is just writing it.
+            Err(_) if at.is_some() => return,
+            Err(_) => self.st.note.clear(),
+        }
+        self.note_at = at;
+        self.dirty |= topic::LISTS;
+    }
+    /// See which language the keyboard has now.
+    fn typing(&mut self) {
+        let now = util::keyboard_language();
+        if !now.is_empty() && now != self.st.keyboard {
+            self.st.keyboard = now;
+            self.dirty |= topic::KEYS;
+        }
+    }
     fn power(&mut self) -> bool {
         let before = self.st.battery;
         let b = power::battery();
@@ -1803,13 +1960,24 @@ impl App {
                 self.screen_time();
             }
             What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
-                self.st.top.clear();
+                if !self.top_on_bar() {
+                    self.st.top.clear();
+                    self.st.top_memory.clear();
+                }
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
                 self.st.drafts.insert(Field::Widgets, TextBox::default());
+                self.st.drafts.remove(&Field::Token);
+                self.leave_form();
+                for s in Service::ALL {
+                    self.st.drafts.insert(Field::Site(s), TextBox::new(s.site(&self.st.cfg.feeds)));
+                }
+                if self.st.hub == Hub::Failed(Trouble::Silence, true) {
+                    self.later(Tick::Hub, 0);
+                }
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Leetcode, &c.feeds.leetcode)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -1857,6 +2025,13 @@ impl App {
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
         self.st.drafts.remove(&Field::WifiPassword);
+        self.st.drafts.remove(&Field::Token);
+        self.leave_form();
+    }
+    /// Close the form for a key, and forget what was typed there.
+    fn leave_form(&mut self) {
+        self.st.tying = None;
+        self.st.drafts.retain(|f, _| !matches!(f, Field::Key(_)));
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
@@ -2169,6 +2344,10 @@ impl App {
         unsafe {
             let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
         }
+        if t.focus {
+            self.st.rounds += 1;
+            self.st.rest = true;
+        }
         let len = smooth_core::i18n::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;
@@ -2250,6 +2429,28 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+        }
+        let asks = |c: &Config| (c.bar.shown(Island::Opencode), Service::ALL.map(|s| s.asked(&c.bar).then(|| s.site(&c.feeds).to_string())));
+        if asks(&was) != asks(&now) {
+            self.later(Tick::Ties, 0);
+        }
+        if now.bar.shown(Island::Inbox) && !was.bar.shown(Island::Inbox) {
+            self.later(Tick::Hub, 0);
+        }
+        if was.bar.disabled != now.bar.disabled {
+            self.after(Tick::Limits, 0);
+            self.look_at_files();
+        }
+        if was.widgets.coin != now.widgets.coin || now.bar.shown(Island::Coin) && !was.bar.shown(Island::Coin) {
+            self.st.coin = None;
+            self.later(Tick::Coin, 0);
+        }
+        if was.feeds.leetcode != now.feeds.leetcode || now.bar.shown(Island::Leetcode) && !was.bar.shown(Island::Leetcode) {
+            self.st.leet = None;
+            self.later(Tick::Leet, 0);
+        }
+        if [Island::Currency, Island::Revenue].iter().any(|i| now.bar.shown(*i) && !was.bar.shown(*i)) {
+            self.later(Tick::Rates, 0);
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

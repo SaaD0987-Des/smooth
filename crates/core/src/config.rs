@@ -1,5 +1,6 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
+use crate::date::Date;
 use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -70,6 +71,76 @@ choice!(
     /// Whether the screen time stands next to the apps it was spent in.
     TimeLook { Full, Time }
 );
+choice!(
+    /// How the clock of its own is drawn.
+    ClockLook { Digital, Flip, Analog, Segments }
+);
+choice!(
+    /// Whether the world clocks have hands or only digits.
+    WorldLook { Faces, Digits }
+);
+choice!(
+    /// What the date shows: a page of a calendar, today with the time and the weather, the date in full, or the week.
+    DateLook { Page, Today, Whole, Week }
+);
+choice!(ProgressLook { Line, Ring, Dots });
+choice!(
+    /// What the progress is of.
+    Period { Day, Month, Year }
+);
+choice!(
+    /// What the weather shows.
+    WeatherLook { Now, Words, Details, Hours, Days, Sun }
+);
+choice!(
+    /// The cities the world clocks know.
+    City { London, NewYork, LosAngeles, Chicago, SaoPaulo, Paris, Berlin, Istanbul, Dubai, Karachi, Delhi, Singapore, Tokyo, Sydney }
+);
+choice!(
+    /// How the charge of the battery is drawn.
+    BatteryLook { Fill, Ring, Cells, Dots, Gauge }
+);
+choice!(
+    /// What is written beside it.
+    BatteryWords { Percent, Time, Nothing }
+);
+choice!(
+    /// Whether the hungriest apps have their numbers beside them.
+    TopLook { Numbers, Icons }
+);
+choice!(
+    /// What the quick switches can switch.
+    Switch { Wifi, Bluetooth, Sound, Quiet }
+);
+choice!(ThemeLook { Full, Icon });
+choice!(
+    /// The bell of the notifications, the switch for quiet, or both.
+    BellLook { Both, Bell, Quiet }
+);
+choice!(
+    /// The language of the keyboard as `EN` or as `en-US`.
+    LanguageLook { Short, Whole }
+);
+choice!(
+    /// How the song is shown: with its cover and all buttons, without the cover, as one round button, or with a line.
+    PlayerLook { Full, Compact, Round, Line }
+);
+choice!(VolumeLook { Slider, Device });
+choice!(
+    /// How the next event says when it is.
+    AgendaLook { Soon, Time }
+);
+choice!(
+    /// The currencies that can be exchanged.
+    Money { Usd, Eur, Gbp, Pkr, Inr, Aed, Sar, Try, Jpy, Cny, Cad, Aud }
+);
+choice!(RecentLook { Icons, Names });
+choice!(CoinLook { Full, Price });
+choice!(PlanLook { Full, Numbers, Rings });
+choice!(
+    /// The coins whose price can be shown.
+    Coin { Btc, Eth, Bnb, Sol, Xrp, Doge, Ada, Ltc }
+);
 
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
@@ -111,6 +182,94 @@ impl Engine {
     }
 }
 
+impl City {
+    /// In English; it is also the key of its translation.
+    pub fn name(self) -> &'static str {
+        match self {
+            City::London => "London",
+            City::NewYork => "New York",
+            City::LosAngeles => "Los Angeles",
+            City::Chicago => "Chicago",
+            City::SaoPaulo => "São Paulo",
+            City::Paris => "Paris",
+            City::Berlin => "Berlin",
+            City::Istanbul => "Istanbul",
+            City::Dubai => "Dubai",
+            City::Karachi => "Karachi",
+            City::Delhi => "Delhi",
+            City::Singapore => "Singapore",
+            City::Tokyo => "Tokyo",
+            City::Sydney => "Sydney",
+        }
+    }
+    /// What Windows calls its time zone.
+    pub fn zone(self) -> &'static str {
+        match self {
+            City::London => "GMT Standard Time",
+            City::NewYork => "Eastern Standard Time",
+            City::LosAngeles => "Pacific Standard Time",
+            City::Chicago => "Central Standard Time",
+            City::SaoPaulo => "E. South America Standard Time",
+            City::Paris => "Romance Standard Time",
+            City::Berlin => "W. Europe Standard Time",
+            City::Istanbul => "Turkey Standard Time",
+            City::Dubai => "Arabian Standard Time",
+            City::Karachi => "Pakistan Standard Time",
+            City::Delhi => "India Standard Time",
+            City::Singapore => "Singapore Standard Time",
+            City::Tokyo => "Tokyo Standard Time",
+            City::Sydney => "AUS Eastern Standard Time",
+        }
+    }
+}
+
+impl Coin {
+    pub fn code(self) -> &'static str {
+        match self {
+            Coin::Btc => "BTC",
+            Coin::Eth => "ETH",
+            Coin::Bnb => "BNB",
+            Coin::Sol => "SOL",
+            Coin::Xrp => "XRP",
+            Coin::Doge => "DOGE",
+            Coin::Ada => "ADA",
+            Coin::Ltc => "LTC",
+        }
+    }
+}
+
+impl Money {
+    pub fn code(self) -> &'static str {
+        match self {
+            Money::Usd => "USD",
+            Money::Eur => "EUR",
+            Money::Gbp => "GBP",
+            Money::Pkr => "PKR",
+            Money::Inr => "INR",
+            Money::Aed => "AED",
+            Money::Sar => "SAR",
+            Money::Try => "TRY",
+            Money::Jpy => "JPY",
+            Money::Cny => "CNY",
+            Money::Cad => "CAD",
+            Money::Aud => "AUD",
+        }
+    }
+}
+
+impl Period {
+    /// How much of it is over at a moment of local time, 0 to 1.
+    pub fn gone(self, now: i64) -> f32 {
+        let d = Date::of(now);
+        let (from, to) = match self {
+            Period::Day => (d, d.add(1)),
+            Period::Month => (Date::new(d.y, d.m, 1), Date::new(d.y, d.m, 1).add_months(1)),
+            Period::Year => (Date::new(d.y, 1, 1), Date::new(d.y + 1, 1, 1)),
+        };
+        ((now - from.at(0)) as f32 / (to.at(0) - from.at(0)) as f32).clamp(0.0, 1.0)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
@@ -125,6 +284,59 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    Clock,
+    World,
+    Date,
+    Progress,
+    Weather,
+    Battery,
+    TopCpu,
+    TopMemory,
+    Switches,
+    Brightness,
+    Theme,
+    Notifications,
+    Language,
+    Keyboard,
+    Player,
+    Volume,
+    Microphone,
+    Timer,
+    Focus,
+    Stopwatch,
+    Todo,
+    Note,
+    Agenda,
+    DayLine,
+    Whatsapp,
+    Currency,
+    Recent,
+    Bin,
+    Search,
+    Capture,
+    Coin,
+    Leetcode,
+    Claude,
+    Chatgpt,
+    Inbox,
+    Deepseek,
+    Stripe,
+    Polar,
+    Lemon,
+    Gumroad,
+    Youtube,
+    Plausible,
+    Datafast,
+    Dub,
+    Linear,
+    Resend,
+    Paddle,
+    Dodo,
+    Shopify,
+    Instagram,
+    Supabase,
+    Revenue,
+    Opencode,
     Tray,
     ShowDesktop,
 }
@@ -142,6 +354,59 @@ impl Island {
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
+        Island::Clock,
+        Island::World,
+        Island::Date,
+        Island::Progress,
+        Island::Weather,
+        Island::Battery,
+        Island::TopCpu,
+        Island::TopMemory,
+        Island::Switches,
+        Island::Brightness,
+        Island::Theme,
+        Island::Notifications,
+        Island::Language,
+        Island::Keyboard,
+        Island::Player,
+        Island::Volume,
+        Island::Microphone,
+        Island::Timer,
+        Island::Focus,
+        Island::Stopwatch,
+        Island::Todo,
+        Island::Note,
+        Island::Agenda,
+        Island::DayLine,
+        Island::Whatsapp,
+        Island::Currency,
+        Island::Recent,
+        Island::Bin,
+        Island::Search,
+        Island::Capture,
+        Island::Coin,
+        Island::Leetcode,
+        Island::Claude,
+        Island::Chatgpt,
+        Island::Inbox,
+        Island::Deepseek,
+        Island::Stripe,
+        Island::Polar,
+        Island::Lemon,
+        Island::Gumroad,
+        Island::Youtube,
+        Island::Plausible,
+        Island::Datafast,
+        Island::Dub,
+        Island::Linear,
+        Island::Resend,
+        Island::Paddle,
+        Island::Dodo,
+        Island::Shopify,
+        Island::Instagram,
+        Island::Supabase,
+        Island::Revenue,
+        Island::Opencode,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -152,7 +417,7 @@ impl Island {
     }
     /// Whether what it shows can be made smaller and larger.
     pub fn sizable(self) -> bool {
-        matches!(self, Island::Status | Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Ai | Island::Github | Island::ScreenTime)
+        !matches!(self, Island::Pill | Island::Apps | Island::Wallpaper | Island::Tray | Island::ShowDesktop)
     }
 }
 
@@ -318,7 +583,7 @@ impl Bar {
     pub const ICON_SPACING_DEFAULT: f32 = 8.0;
 
     /// The order a new bar starts with, and the one a reset of the order goes back to.
-    pub const DEFAULT_ORDER: [Island; 13] = [
+    pub const DEFAULT_ORDER: [Island; 66] = [
         Island::Apps,
         Island::Pill,
         Island::Disk,
@@ -330,6 +595,59 @@ impl Bar {
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
+        Island::Clock,
+        Island::World,
+        Island::Date,
+        Island::Progress,
+        Island::Weather,
+        Island::Battery,
+        Island::TopCpu,
+        Island::TopMemory,
+        Island::Switches,
+        Island::Brightness,
+        Island::Theme,
+        Island::Notifications,
+        Island::Language,
+        Island::Keyboard,
+        Island::Player,
+        Island::Volume,
+        Island::Microphone,
+        Island::Timer,
+        Island::Focus,
+        Island::Stopwatch,
+        Island::Todo,
+        Island::Note,
+        Island::Agenda,
+        Island::DayLine,
+        Island::Whatsapp,
+        Island::Currency,
+        Island::Recent,
+        Island::Bin,
+        Island::Search,
+        Island::Capture,
+        Island::Coin,
+        Island::Leetcode,
+        Island::Claude,
+        Island::Chatgpt,
+        Island::Inbox,
+        Island::Deepseek,
+        Island::Stripe,
+        Island::Polar,
+        Island::Lemon,
+        Island::Gumroad,
+        Island::Youtube,
+        Island::Plausible,
+        Island::Datafast,
+        Island::Dub,
+        Island::Linear,
+        Island::Resend,
+        Island::Paddle,
+        Island::Dodo,
+        Island::Shopify,
+        Island::Instagram,
+        Island::Supabase,
+        Island::Revenue,
+        Island::Opencode,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -407,7 +725,7 @@ impl Bar {
 }
 
 /// What was chosen about single widgets.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Widgets {
     /// Those that are smaller or larger than usual.
@@ -421,9 +739,96 @@ pub struct Widgets {
     pub network: NetworkLook,
     pub github: GithubLook,
     pub screen_time: TimeLook,
+    pub clock: ClockLook,
+    /// Of the clock of its own. The one beside the status has its switches in `Bar`.
+    pub clock_seconds: bool,
+    pub clock_date: bool,
+    pub world: WorldLook,
+    /// One to three, in the order they were chosen.
+    pub cities: Vec<City>,
+    pub date: DateLook,
+    pub progress: ProgressLook,
+    pub period: Period,
+    pub weather: WeatherLook,
+    pub battery: BatteryLook,
+    pub battery_words: BatteryWords,
+    pub top_cpu: TopLook,
+    pub top_memory: TopLook,
+    /// At least one, in the order of `Switch`.
+    pub switches: Vec<Switch>,
+    pub theme: ThemeLook,
+    pub bell: BellLook,
+    pub language: LanguageLook,
+    pub player: PlayerLook,
+    pub volume: VolumeLook,
+    pub agenda: AgendaLook,
+    /// Never the same two.
+    pub money_from: Money,
+    pub money_to: Money,
+    pub recent: RecentLook,
+    pub bin: ThemeLook,
+    pub search: ThemeLook,
+    pub capture: ThemeLook,
+    pub coin: Coin,
+    pub coin_look: CoinLook,
+    pub claude: PlanLook,
+    pub chatgpt: PlanLook,
+    pub inbox: ThemeLook,
+    /// Those of services with a key that show only their number.
+    pub bare: Vec<Island>,
+}
+
+impl Default for Widgets {
+    fn default() -> Self {
+        Self {
+            small: vec![],
+            large: vec![],
+            direct: vec![],
+            memory: GaugeLook::Full,
+            cpu: GaugeLook::Full,
+            disk: GaugeLook::Full,
+            network: NetworkLook::Both,
+            github: GithubLook::Full,
+            screen_time: TimeLook::Full,
+            clock: ClockLook::Digital,
+            clock_seconds: false,
+            clock_date: false,
+            world: WorldLook::Faces,
+            cities: vec![City::London, City::NewYork, City::Tokyo],
+            date: DateLook::Page,
+            progress: ProgressLook::Line,
+            period: Period::Day,
+            weather: WeatherLook::Now,
+            battery: BatteryLook::Fill,
+            battery_words: BatteryWords::Percent,
+            top_cpu: TopLook::Numbers,
+            top_memory: TopLook::Numbers,
+            switches: vec![Switch::Wifi, Switch::Bluetooth],
+            theme: ThemeLook::Full,
+            bell: BellLook::Both,
+            language: LanguageLook::Short,
+            player: PlayerLook::Full,
+            volume: VolumeLook::Slider,
+            agenda: AgendaLook::Soon,
+            money_from: Money::Usd,
+            money_to: Money::Eur,
+            recent: RecentLook::Icons,
+            bin: ThemeLook::Full,
+            search: ThemeLook::Full,
+            capture: ThemeLook::Full,
+            coin: Coin::Btc,
+            coin_look: CoinLook::Full,
+            claude: PlanLook::Full,
+            chatgpt: PlanLook::Full,
+            inbox: ThemeLook::Full,
+            bare: vec![],
+        }
+    }
 }
 
 impl Widgets {
+    /// How many world clocks there can be.
+    pub const CITIES: usize = 3;
     pub fn size(&self, i: Island) -> Size {
         if !i.sizable() {
             Size::Normal
@@ -448,6 +853,31 @@ impl Widgets {
         self.direct.retain(|x| *x != i);
         if on {
             self.direct.push(i);
+        }
+    }
+    pub fn set_bare(&mut self, i: Island, on: bool) {
+        self.bare.retain(|x| *x != i);
+        if on {
+            self.bare.push(i);
+        }
+    }
+    /// Add a switch or take it away; the last one stays.
+    pub fn toggle_switch(&mut self, s: Switch) {
+        if !self.switches.contains(&s) {
+            self.switches.push(s);
+        } else if self.switches.len() > 1 {
+            self.switches.retain(|x| *x != s);
+        }
+    }
+    /// Add a city or take it away. One more than there is room for takes the place of the oldest, and the last one stays.
+    pub fn toggle_city(&mut self, city: City) {
+        if !self.cities.contains(&city) {
+            self.cities.push(city);
+            if self.cities.len() > Self::CITIES {
+                self.cities.remove(0);
+            }
+        } else if self.cities.len() > 1 {
+            self.cities.retain(|c| *c != city);
         }
     }
     /// Whether it is a ring without any words.
@@ -514,6 +944,15 @@ pub struct Games {
 #[serde(default)]
 pub struct Feeds {
     pub github: String,
+    pub leetcode: String,
+    /// The channel, as `@name`.
+    pub youtube: String,
+    /// The site, as `example.com`.
+    pub plausible: String,
+    /// The store, as `name.myshopify.com`.
+    pub shopify: String,
+    /// The short ID of the project.
+    pub supabase: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
 }
@@ -580,7 +1019,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: Self::DEFAULT_ORDER.to_vec(),
-            disabled: vec![Network, Github, ScreenTime, Wallpaper, Tray, ShowDesktop],
+            disabled: Self::DEFAULT_ORDER.into_iter().filter(|i| !matches!(i, Apps | Pill | Disk | Memory | Cpu | Status | Ai)).collect(),
             order_version: Some(1),
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -639,7 +1078,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), leetcode: String::new(), youtube: String::new(), plausible: String::new(), shopify: String::new(), supabase: String::new(), calendars: vec![], clipboard: true }
     }
 }
 
@@ -732,6 +1171,11 @@ impl Config {
         self.look = Look::default();
         self.general.clock = Clock::Auto;
     }
+    /// Whether a clock that can be seen counts the seconds. The gallery shows every widget, on the bar or not.
+    pub fn counts_seconds(&self, bar: bool, gallery: bool) -> bool {
+        let seen = |i: Island| gallery || bar && self.bar.shown(i);
+        seen(Island::Status) && self.bar.clock_seconds || seen(Island::Clock) && self.widgets.clock_seconds
+    }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
@@ -750,7 +1194,9 @@ impl Config {
         self.bar.disabled.retain(|i| self.bar.order.contains(i));
         for i in Island::ALL {
             if !self.bar.order.contains(i) {
-                self.bar.order.push(*i);
+                // The button for the desktop keeps the last place, if it has it.
+                let last = self.bar.order.last() == Some(&Island::ShowDesktop);
+                self.bar.order.insert(self.bar.order.len() - last as usize, *i);
                 if !self.bar.disabled.contains(i) {
                     self.bar.disabled.push(*i);
                 }
@@ -764,11 +1210,29 @@ impl Config {
         // A file that asks for both kinds of glass gets the clear one.
         self.look.smoked_glass &= !self.look.liquid_glass;
         let w = &mut self.widgets;
-        for list in [&mut w.small, &mut w.large, &mut w.direct] {
+        for list in [&mut w.small, &mut w.large, &mut w.direct, &mut w.bare] {
             list.sort_unstable();
             list.dedup();
         }
         w.large.retain(|i| !w.small.contains(i));
+        let mut seen = vec![];
+        w.cities.retain(|city| {
+            let new = !seen.contains(city);
+            seen.push(*city);
+            new
+        });
+        w.cities.truncate(Widgets::CITIES);
+        if w.cities.is_empty() {
+            w.cities = Widgets::default().cities;
+        }
+        let wanted = std::mem::take(&mut w.switches);
+        w.switches = Switch::ALL.iter().copied().filter(|s| wanted.contains(s)).collect();
+        if w.switches.is_empty() {
+            w.switches = Widgets::default().switches;
+        }
+        if w.money_from == w.money_to {
+            w.money_to = if w.money_from == Money::Eur { Money::Usd } else { Money::Eur };
+        }
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         self.bar.corner_radius = if self.bar.corner_radius.is_finite() { self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round() } else { Bar::CORNER_RADIUS_DEFAULT };
         self.bar.height = if self.bar.height.is_finite() { self.bar.height.clamp(Bar::HEIGHT_MIN, Bar::HEIGHT_MAX).round() } else { Bar::HEIGHT_DEFAULT };
@@ -908,7 +1372,8 @@ mod tests {
         let c = Config::default();
         assert_eq!(c.bar.hide, Hide::Smart);
         assert_eq!(c.bar.order, Bar::DEFAULT_ORDER);
-        assert_eq!(c.bar.disabled, [Island::Network, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray, Island::ShowDesktop]);
+        let on = [Island::Apps, Island::Pill, Island::Disk, Island::Memory, Island::Cpu, Island::Status, Island::Ai];
+        assert_eq!(c.bar.disabled, Bar::DEFAULT_ORDER.into_iter().filter(|i| !on.contains(i)).collect::<Vec<_>>());
         assert_eq!(c.bar.order_version, Some(1));
         assert_eq!((c.bar.corner_radius, c.bar.height, c.bar.inner_gap, c.bar.icon_spacing), (20.0, 40.0, 7.0, 8.0));
         assert_eq!((c.bar.alignment, c.bar.app_names, c.bar.names(), c.bar.labels), (Alignment::Center, None, AppNames::Hover, true));
@@ -931,7 +1396,8 @@ mod tests {
         for i in Bar::DEFAULT_ORDER {
             assert_eq!(c.bar.shown(i), [Island::Cpu, Island::Status, Island::Pill, Island::Apps].contains(&i), "{i:?}");
         }
-        assert_eq!(c.bar.disabled, [Island::Disk, Island::Memory, Island::Ai, Island::Network, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray, Island::ShowDesktop]);
+        let on = [Island::Cpu, Island::Status, Island::Pill, Island::Apps];
+        assert_eq!(c.bar.disabled, Bar::DEFAULT_ORDER.into_iter().filter(|i| !on.contains(i)).collect::<Vec<_>>());
         // Names were off and stay off, now said the new way as well.
         assert_eq!((c.bar.app_names, c.bar.names(), c.bar.labels), (Some(AppNames::Never), AppNames::Never, false));
         // Written back and read again, nothing moves: the bringing-over does not run twice.
@@ -1116,6 +1582,105 @@ mod tests {
         assert!(!c.look.smoked_glass && !c.bar.one_bar, "both new switches reset to off");
         assert_eq!(c.look, Look::default());
         assert_eq!((c.general.clock, c.general.name.as_str()), (Clock::Auto, "Ola"));
+    }
+    #[test]
+    fn new_widgets_come_switched_off_before_the_button_for_the_desktop() {
+        let new = [Island::Clock, Island::World, Island::Date, Island::Progress, Island::Weather];
+        let c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"pill\", \"status\", \"show-desktop\"]\ndisabled = []\n");
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+        assert!(c.bar.shown(Island::ShowDesktop));
+        assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
+        assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn system_widgets_come_switched_off() {
+        let new = [Island::Battery, Island::TopCpu, Island::TopMemory, Island::Switches, Island::Brightness, Island::Theme, Island::Notifications, Island::Language, Island::Keyboard];
+        let c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"weather\", \"show-desktop\"]\ndisabled = []\n");
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+        assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
+        assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn service_widgets_come_switched_off() {
+        let mut c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"show-desktop\"]\ndisabled = []\n[feeds]\nyoutube = \"@ada\"\n");
+        assert!(crate::services::Service::ALL.iter().all(|s| c.bar.order.contains(&s.island()) && !c.bar.shown(s.island())));
+        c.widgets.set_bare(Island::Stripe, true);
+        assert_eq!((c.feeds.youtube.as_str(), c.widgets.bare.as_slice()), ("@ada", &[Island::Stripe][..]));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn account_widgets_come_switched_off() {
+        let c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"show-desktop\"]\ndisabled = []\n[widgets]\nclaude = \"rings\"\n");
+        assert!([Island::Claude, Island::Chatgpt, Island::Inbox].iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
+        assert_eq!((c.widgets.claude, c.widgets.chatgpt), (PlanLook::Rings, PlanLook::Full));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn file_widgets_come_switched_off() {
+        let new = [Island::Recent, Island::Bin, Island::Search, Island::Capture, Island::Coin, Island::Leetcode];
+        let c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"show-desktop\"]\ndisabled = []\n[widgets]\ncoin = \"doge\"\n");
+        assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
+        assert_eq!((c.widgets.coin, c.widgets.coin.code()), (Coin::Doge, "DOGE"));
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn money_is_exchanged_for_another_kind() {
+        let c = Config::parse("[widgets]\nmoney_from = \"pkr\"\nmoney_to = \"pkr\"\n");
+        assert_eq!((c.widgets.money_from, c.widgets.money_to), (Money::Pkr, Money::Eur));
+        let c = Config::parse("[widgets]\nmoney_from = \"eur\"\n");
+        assert_eq!((c.widgets.money_from, c.widgets.money_to), (Money::Eur, Money::Usd));
+        assert!(!c.bar.shown(Island::Currency) && c.bar.order.contains(&Island::Currency));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn one_switch_always_stays() {
+        let mut w = Widgets::default();
+        w.toggle_switch(Switch::Wifi);
+        w.toggle_switch(Switch::Bluetooth);
+        assert_eq!(w.switches, [Switch::Bluetooth]);
+        let c = Config::parse("[widgets]\nswitches = [\"quiet\", \"wifi\", \"quiet\"]\n");
+        assert_eq!(c.widgets.switches, [Switch::Wifi, Switch::Quiet]);
+        assert_eq!(Config::parse("[widgets]\nswitches = []\n").widgets, Widgets::default());
+    }
+    #[test]
+    fn there_are_one_to_three_cities() {
+        let mut w = Widgets::default();
+        assert_eq!(w.cities, [City::London, City::NewYork, City::Tokyo]);
+        w.toggle_city(City::Karachi);
+        assert_eq!(w.cities, [City::NewYork, City::Tokyo, City::Karachi]);
+        for city in [City::NewYork, City::Tokyo, City::Karachi] {
+            w.toggle_city(city);
+        }
+        assert_eq!(w.cities, [City::Karachi], "the last one stays");
+        let c = Config::parse("[widgets]\ncities = [\"new-york\", \"new-york\", \"paris\", \"delhi\", \"dubai\"]\n");
+        assert_eq!(c.widgets.cities, [City::NewYork, City::Paris, City::Delhi]);
+        assert_eq!(Config::parse("[widgets]\ncities = []\n").widgets, Widgets::default());
+    }
+    #[test]
+    fn periods_go_by() {
+        assert_eq!(Period::Day.gone(Date::new(2026, 7, 1).at(12 * 60)), 0.5);
+        assert_eq!(Period::Month.gone(Date::new(2026, 6, 16).at(0)), 0.5);
+        let (first, last) = (Date::new(2026, 1, 1).at(0), Date::new(2026, 12, 31).at(23 * 60 + 59));
+        for p in Period::ALL {
+            assert_eq!(p.gone(first), 0.0, "{p:?}");
+            assert!(p.gone(last) > 0.99 && p.gone(last) <= 1.0, "{p:?}");
+        }
+    }
+    #[test]
+    fn seconds_count_only_where_they_are_shown() {
+        let mut c = Config::default();
+        c.widgets.clock_seconds = true;
+        assert!(!c.counts_seconds(true, false), "that clock is not on the bar");
+        assert!(c.counts_seconds(false, true), "the gallery shows it");
+        c.bar.set_shown(Island::Clock, true);
+        assert!(c.counts_seconds(true, false) && !c.counts_seconds(false, false));
+        c.widgets.clock_seconds = false;
+        assert!(!c.counts_seconds(true, true));
+        c.bar.clock_seconds = true;
+        assert!(c.counts_seconds(true, false));
     }
     #[test]
     fn app_names_and_labels_say_the_same_thing() {

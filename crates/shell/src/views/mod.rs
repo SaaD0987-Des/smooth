@@ -1,6 +1,9 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
+pub mod accounts;
 pub mod bar;
 pub mod clips;
+pub mod daily;
+pub mod faces;
 pub mod gallery;
 pub mod home;
 pub mod menu;
@@ -9,6 +12,8 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+pub mod system;
+pub mod tools;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -46,6 +51,7 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    pub const KEYS: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -84,11 +90,34 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ShowDesktop) | What::JoinedBar(_) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
+        What::Island(I::Clock | I::World | I::Progress) => CLOCK,
+        What::Island(I::Date) => CLOCK | WEATHER,
+        What::Island(I::Weather) => WEATHER,
+        What::Island(I::Battery) => POWER,
+        What::Island(I::TopCpu | I::TopMemory) => STATS | ICONS,
+        What::Island(I::Switches) => NET | SOUND,
+        What::Island(I::Brightness) => SOUND,
+        What::Island(I::Theme | I::Keyboard) => VIEW,
+        What::Island(I::Notifications) => NOTES,
+        What::Island(I::Language) => KEYS,
+        What::Island(I::Player) => MEDIA | ICONS,
+        What::Island(I::Volume | I::Microphone) => SOUND,
+        What::Island(I::Timer | I::Focus | I::Stopwatch) => TIMER,
+        What::Island(I::Todo | I::Note) => LISTS,
+        What::Island(I::Agenda | I::DayLine) => AGENDA | CLOCK | WEATHER,
+        What::Island(I::Whatsapp) => NOTES | ICONS | APPS,
+        What::Island(I::Recent) => SEARCH | ICONS,
+        What::Island(I::Currency | I::Bin | I::Search | I::Capture | I::Coin | I::Leetcode | I::Inbox) => VIEW,
+        What::Island(I::Claude | I::Chatgpt) => LIMITS | CLOCK,
+        What::Island(I::Deepseek | I::Stripe | I::Polar | I::Lemon | I::Gumroad | I::Youtube) => VIEW,
+        What::Island(I::Plausible | I::Datafast | I::Dub | I::Linear | I::Resend) => VIEW,
+        What::Island(I::Paddle | I::Dodo | I::Shopify | I::Instagram | I::Supabase | I::Revenue | I::Opencode) => VIEW,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+        What::Widget(I::Stopwatch) => TIMER | VIEW,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
@@ -105,7 +134,7 @@ pub fn topics(w: &What) -> u32 {
         What::Undo(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(Page::Widgets) => {
-            VIEW | EDIT | ICONS | UPDATE | STATS | CLOCK | MEDIA | TIMER | PILL | NOTES | AGENDA | NET | SOUND | POWER | PRIVACY | WEATHER | LIMITS | GITHUB | SCREEN | WALL | APPS | TRAY
+            VIEW | EDIT | ICONS | UPDATE | STATS | CLOCK | MEDIA | TIMER | PILL | NOTES | AGENDA | NET | SOUND | POWER | PRIVACY | WEATHER | LIMITS | GITHUB | SCREEN | WALL | APPS | TRAY | KEYS
         }
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }

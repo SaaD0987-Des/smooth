@@ -3,6 +3,37 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.8.0
+
+### New
+
+- 53 new widgets, so there are 66 now. All of them start switched off: add them under Settings → Widgets, and right-click one to
+  choose how it looks.
+- Time: a clock in four styles, world clocks for up to three cities, the date, the progress of the day, month or year, and the
+  weather with the next hours, the next days, and sunrise and sunset.
+- Your PC: battery, the apps that work the hardest or take the most memory, quick switches, brightness, dark or light, a bell for
+  notifications, the keyboard language, and the on-screen keyboard.
+- Your day: the song with its buttons, volume, microphone, timer, focus rounds with breaks, stopwatch, to-do, a note, the next
+  event, the day on a line, unread WhatsApp messages, and currencies.
+- Apps and files: recent files, the recycle bin, search, and screenshots. There is also the price of a coin, and LeetCode.
+- Accounts: the limits of Claude and ChatGPT each have their own widget, and one for GitHub shows unread notifications, open pull
+  requests and stars.
+- Services you have a key for: DeepSeek, Stripe, Polar, Lemon Squeezy, Gumroad, Paddle, Dodo Payments, Shopify, YouTube, Instagram,
+  Plausible, DataFast, Dub, Linear, Resend and Supabase. One more widget adds up what all your shops made.
+- OpenCode shows the tokens of the last week, without a key.
+- Accounts are connected and disconnected under Settings → Weather and accounts. Keys are kept in the Credential Manager of Windows,
+  never in the settings, and each is sent only to its own service.
+
+### Better
+
+- Keys to GitHub and other services that Smooth recognises are left out of the list of what you copied. While you enter a key,
+  nothing you copy is kept there.
+
+### Good to know
+
+- The widgets for services follow the official documentation of each service, but have not all been tried with real accounts. If one
+  shows no numbers, please tell us which.
+
 ## 0.7.2
 
 ### New

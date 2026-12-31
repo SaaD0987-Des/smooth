@@ -59,7 +59,11 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    use smooth_core::config::Island;
+                    // What does not grow out of an island opens above the one that was clicked.
+                    let above = matches!(at.slot, Slot::Bar(i) if i != Island::Status) && grows_from(&self.st, &w).is_none();
+                    let floats = self.st.cfg.bar.floating_panels && panel_owner(&w).is_some();
+                    let from = (above || floats || matches!(w, What::Widget(Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -132,6 +136,21 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
+            Act::HomeTab(t) => {
+                // From another page of the open panel it is only a turn of the page.
+                let turns = self.panel() == Some(&What::Home) && self.st.tab != t;
+                self.set_field(None);
+                self.st.tab = t;
+                self.dirty |= topic::VIEW;
+                if !turns {
+                    self.act(Act::Toggle(What::Home), at);
+                }
+            }
+            Act::WindowsTheme(dark) => util::thread("theme", move || util::set_dark(dark)),
+            Act::NextKeyboard => {
+                util::next_keyboard();
+                self.after(Tick::Windows, 150);
+            }
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
@@ -153,7 +172,62 @@ impl App {
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),
-            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
+            Act::Focus => {
+                self.st.rest = false;
+                self.timer(self.st.cfg.home.focus_minutes * 60, true);
+            }
+            Act::Break => {
+                self.st.rest = false;
+                self.timer(self.st.break_minutes() * 60, false);
+            }
+            Act::Watch(k) => {
+                self.st.watch.press(k);
+                self.cancel(Tick::Second);
+                self.dirty |= topic::TIMER;
+            }
+            Act::Tie(s) => {
+                self.set_field(None);
+                self.st.drafts.remove(&Field::Key(s));
+                self.st.tying = if self.st.tying == Some(s) { None } else { Some(s) };
+                if self.st.tying.is_some() {
+                    self.set_field(Some(Field::Key(s)));
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::Untie(s) => {
+                if jobs::untie(s) {
+                    self.st.ties.remove(&s);
+                    self.dirty |= topic::VIEW;
+                } else {
+                    self.say(tr("That did not work"), "");
+                }
+            }
+            Act::Visit(u) => {
+                self.expect();
+                util::thread("open", move || {
+                    util::open(&u);
+                });
+            }
+            Act::HubOff => {
+                if jobs::forget_hub() {
+                    self.st.hub = Hub::Off;
+                    self.cancel(Tick::Hub);
+                    self.dirty |= topic::VIEW;
+                } else {
+                    self.say(tr("That did not work"), "");
+                }
+            }
+            Act::EmptyBin => {
+                self.expect();
+                jobs::empty_bin(&self.link);
+            }
+            Act::Note => {
+                let path = crate::app::file("note.txt");
+                if !path.exists() {
+                    let _ = std::fs::write(&path, "");
+                }
+                self.act(Act::Url(path.to_string_lossy().into_owned()), at);
+            }
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
                     match t.paused.take() {
@@ -313,6 +387,11 @@ impl App {
             Act::Mixer => {
                 self.st.mixer ^= true;
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
+                self.dirty |= topic::SOUND;
+            }
+            Act::Mic => {
+                self.st.sound.mic = self.st.sound.mic.map(|m| !m);
+                let _ = self.to.audio.send(audio::Cmd::ToggleMic);
                 self.dirty |= topic::SOUND;
             }
             Act::Mute => {
@@ -647,7 +726,51 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Key(s) => {
+                if text.is_empty() {
+                    return;
+                }
+                if !s.fits(&text) {
+                    let like = s.hint();
+                    let like = if like == "…" { String::new() } else { tr("It looks like {}").replace("{}", &like) };
+                    return self.say(&tr("That is not a key for {}").replace("{}", s.name()), &like);
+                }
+                let site = self.st.draft(Field::Site(s)).to_string();
+                self.set(|c| s.set_site(&mut c.feeds, &site));
+                let site = s.site(&self.st.cfg.feeds).to_string();
+                if s.needs_site() && site.is_empty() {
+                    return self.say(tr("This service also needs a name"), "");
+                }
+                clear(self);
+                self.set_field(None);
+                self.forget_copies(&text);
+                self.st.tying = None;
+                self.st.ties.insert(s, Tie::Checking);
+                jobs::tie(&self.link, s, Some(text), site, true);
+                self.dirty |= topic::VIEW;
+            }
+            Field::Site(s) => self.submit(Field::Key(s)),
+            Field::Token => {
+                if smooth_core::feeds::is_github_key(&text) {
+                    clear(self);
+                    self.set_field(None);
+                    self.st.hub = Hub::Checking;
+                    jobs::hub(&self.link, Some(text));
+                    self.dirty |= topic::VIEW;
+                } else if !text.is_empty() {
+                    self.say(tr("That is not a GitHub token"), tr("It starts with ghp_"));
+                }
+            }
+            Field::Name | Field::Font | Field::Github | Field::Leetcode => self.set_field(None),
+        }
+    }
+    /// A key that was copied before its form was open may be in the stash.
+    fn forget_copies(&mut self, key: &str) {
+        let same = |k: &StashKind| matches!(k, StashKind::Text(t) if t.trim() == key);
+        let ids: Vec<u64> = self.st.stash.items.iter().filter(|i| same(&i.kind)).map(|i| i.id).collect();
+        for id in ids {
+            let gone = self.st.stash.remove(id);
+            self.forget_pictures(gone);
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -657,6 +780,11 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Site(s) => self.set(|c| s.set_site(&mut c.feeds, &t)),
+            Field::Leetcode => {
+                let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
+                self.set(|c| c.feeds.leetcode = name)
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

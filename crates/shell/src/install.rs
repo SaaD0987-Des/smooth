@@ -131,6 +131,11 @@ pub fn uninstall() -> Done {
         }
     }
     set_autostart(false)?;
+    // Without Smooth the key to GitHub is of no use here.
+    crate::jobs::forget_hub();
+    for s in smooth_core::services::Service::ALL {
+        crate::jobs::untie(s);
+    }
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);

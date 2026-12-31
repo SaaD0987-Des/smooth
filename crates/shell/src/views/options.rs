@@ -1,7 +1,7 @@
 //! What can be chosen about one widget. The right-click menu shows it, and only what works is in here.
 use crate::state::*;
 use crate::ui::g;
-use smooth_core::config::{AppNames, Clock, Config, Count, Detail, DiskShows, GaugeLook, GithubLook, Island, NetworkLook, Shift, Size, TimeLook};
+use smooth_core::config::*;
 use smooth_core::i18n::tr;
 use std::rc::Rc;
 
@@ -20,9 +20,13 @@ pub fn name(i: Island, p: Part) -> &'static str {
     match (p, i) {
         (Part::Look, Island::Apps) => tr("App names"),
         (Part::Look, Island::Status) => tr("Clock"),
+        (Part::Look, Island::Currency) => tr("From"),
+        (Part::Show, Island::Currency) => tr("To"),
+        (Part::Show, Island::Coin) => tr("Coin"),
         (Part::Look, _) => tr("Look"),
         (Part::Size, Island::Apps) => tr("App icon size"),
         (Part::Size, _) => tr("Size"),
+        (Part::Show, Island::World) => tr("Cities"),
         (Part::Show, _) => tr("Show"),
         (Part::Click, _) => tr("A click opens"),
         (Part::Move, _) => tr("Move"),
@@ -50,10 +54,12 @@ fn radio<T: Copy + PartialEq + 'static>(now: T, all: &[(&'static str, T)], set: 
 pub fn direct(st: &State, i: Island) -> Option<(&'static str, Act)> {
     let user = &st.cfg.feeds.github;
     let (label, to) = match i {
-        Island::Memory | Island::Cpu => (tr("Task Manager"), "taskmgr.exe".to_string()),
+        Island::Memory | Island::Cpu | Island::TopCpu | Island::TopMemory => (tr("Task Manager"), "taskmgr.exe".to_string()),
+        Island::Battery => (tr("Power settings"), "ms-settings:powersleep".to_string()),
         Island::Disk => (tr("Storage"), "ms-settings:storagesense".to_string()),
         Island::Network => (tr("Network settings"), "ms-settings:network-status".to_string()),
         Island::Wallpaper => (tr("Personalisation"), "ms-settings:personalization-background".to_string()),
+        Island::Clock | Island::World | Island::Date | Island::Progress => (tr("Date and time"), "ms-settings:dateandtime".to_string()),
         Island::Github if !user.is_empty() => (tr("Open profile"), format!("https://github.com/{user}")),
         _ => return None,
     };
@@ -80,6 +86,117 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
             let all = [(tr("Everything"), TimeLook::Full), (tr("Only the time"), TimeLook::Time)];
 
             radio(w.screen_time, &all, |c, v| c.widgets.screen_time = v)
+        }
+        (Part::Look, Island::Clock) => {
+            let all = [(tr("Digital"), ClockLook::Digital), (tr("Flip"), ClockLook::Flip), (tr("Analog"), ClockLook::Analog), (tr("Segments"), ClockLook::Segments)];
+            radio(w.clock, &all, |c, v| c.widgets.clock = v)
+        }
+        (Part::Look, Island::World) => {
+            let all = [(tr("Clock faces"), WorldLook::Faces), (tr("Only digits"), WorldLook::Digits)];
+            radio(w.world, &all, |c, v| c.widgets.world = v)
+        }
+        (Part::Look, Island::Date) => {
+            let all = [(tr("Calendar page"), DateLook::Page), (tr("Time and weather"), DateLook::Today), (tr("Whole date"), DateLook::Whole), (tr("Whole week"), DateLook::Week)];
+            radio(w.date, &all, |c, v| c.widgets.date = v)
+        }
+        (Part::Look, Island::Progress) => {
+            let all = [(tr("Line"), ProgressLook::Line), (tr("Ring"), ProgressLook::Ring), (tr("Dots"), ProgressLook::Dots)];
+            radio(w.progress, &all, |c, v| c.widgets.progress = v)
+        }
+        (Part::Look, Island::Weather) => {
+            let all = [
+                (tr("Now"), WeatherLook::Now),
+                (tr("In words"), WeatherLook::Words),
+                (tr("Details"), WeatherLook::Details),
+                (tr("Next hours"), WeatherLook::Hours),
+                (tr("Next days"), WeatherLook::Days),
+                (tr("Sunrise and sunset"), WeatherLook::Sun),
+            ];
+            radio(w.weather, &all, |c, v| c.widgets.weather = v)
+        }
+        (Part::Look, Island::Battery) => {
+            let all = [(tr("Battery"), BatteryLook::Fill), (tr("Ring"), BatteryLook::Ring), (tr("Cells"), BatteryLook::Cells), (tr("Dots"), BatteryLook::Dots), (tr("Gauge"), BatteryLook::Gauge)];
+            radio(w.battery, &all, |c, v| c.widgets.battery = v)
+        }
+        (Part::Look, Island::TopCpu) => {
+            let all = [(tr("Numbers"), TopLook::Numbers), (tr("Only icons"), TopLook::Icons)];
+            radio(w.top_cpu, &all, |c, v| c.widgets.top_cpu = v)
+        }
+        (Part::Look, Island::TopMemory) => {
+            let all = [(tr("Numbers"), TopLook::Numbers), (tr("Only icons"), TopLook::Icons)];
+            radio(w.top_memory, &all, |c, v| c.widgets.top_memory = v)
+        }
+        (Part::Look, Island::Theme) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the icon"), ThemeLook::Icon)];
+            radio(w.theme, &all, |c, v| c.widgets.theme = v)
+        }
+        (Part::Look, Island::Notifications) => {
+            let all = [(tr("Both"), BellLook::Both), (tr("Only the bell"), BellLook::Bell), (tr("Only Do not disturb"), BellLook::Quiet)];
+            radio(w.bell, &all, |c, v| c.widgets.bell = v)
+        }
+        (Part::Look, Island::Language) => {
+            let all = [(tr("Short"), LanguageLook::Short), (tr("Whole"), LanguageLook::Whole)];
+            radio(w.language, &all, |c, v| c.widgets.language = v)
+        }
+        (Part::Look, Island::Player) => {
+            let all = [(tr("Everything"), PlayerLook::Full), (tr("Compact"), PlayerLook::Compact), (tr("Round button"), PlayerLook::Round), (tr("Line"), PlayerLook::Line)];
+            radio(w.player, &all, |c, v| c.widgets.player = v)
+        }
+        (Part::Look, Island::Volume) => {
+            let all = [(tr("Only the slider"), VolumeLook::Slider), (tr("With the device"), VolumeLook::Device)];
+            radio(w.volume, &all, |c, v| c.widgets.volume = v)
+        }
+        (Part::Look, Island::Agenda) => {
+            let all = [(tr("How soon"), AgendaLook::Soon), (tr("What time"), AgendaLook::Time)];
+            radio(w.agenda, &all, |c, v| c.widgets.agenda = v)
+        }
+        (Part::Look, Island::Currency) => {
+            let all: Vec<_> = Money::ALL.iter().map(|m| (m.code(), *m)).collect();
+            radio(w.money_from, &all, |c, v| c.widgets.money_from = v)
+        }
+        (Part::Show, Island::Currency) => {
+            let all: Vec<_> = Money::ALL.iter().map(|m| (m.code(), *m)).collect();
+            radio(w.money_to, &all, |c, v| c.widgets.money_to = v)
+        }
+        (Part::Look, Island::Recent) => {
+            let all = [(tr("Only icons"), RecentLook::Icons), (tr("With names"), RecentLook::Names)];
+            radio(w.recent, &all, |c, v| c.widgets.recent = v)
+        }
+        (Part::Look, Island::Bin) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the number"), ThemeLook::Icon)];
+            radio(w.bin, &all, |c, v| c.widgets.bin = v)
+        }
+        (Part::Look, Island::Search) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the icon"), ThemeLook::Icon)];
+            radio(w.search, &all, |c, v| c.widgets.search = v)
+        }
+        (Part::Look, Island::Capture) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the icon"), ThemeLook::Icon)];
+            radio(w.capture, &all, |c, v| c.widgets.capture = v)
+        }
+        (Part::Look, Island::Coin) => {
+            let all = [(tr("With the line"), CoinLook::Full), (tr("Only the price"), CoinLook::Price)];
+            radio(w.coin_look, &all, |c, v| c.widgets.coin_look = v)
+        }
+        (Part::Show, Island::Coin) => {
+            let all: Vec<_> = Coin::ALL.iter().map(|x| (x.code(), *x)).collect();
+            radio(w.coin, &all, |c, v| c.widgets.coin = v)
+        }
+        (Part::Look, Island::Claude) => {
+            let all = [(tr("Everything"), PlanLook::Full), (tr("Numbers"), PlanLook::Numbers), (tr("Only rings"), PlanLook::Rings)];
+            radio(w.claude, &all, |c, v| c.widgets.claude = v)
+        }
+        (Part::Look, Island::Chatgpt) => {
+            let all = [(tr("Everything"), PlanLook::Full), (tr("Numbers"), PlanLook::Numbers), (tr("Only rings"), PlanLook::Rings)];
+            radio(w.chatgpt, &all, |c, v| c.widgets.chatgpt = v)
+        }
+        (Part::Look, Island::Inbox) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the number"), ThemeLook::Icon)];
+            radio(w.inbox, &all, |c, v| c.widgets.inbox = v)
+        }
+        (Part::Look, i) if smooth_core::services::counted(i) => {
+            let bare = w.bare.contains(&i);
+            vec![pick(tr("Everything"), !bare, move |c| c.widgets.set_bare(i, false)), pick(tr("Only the number"), bare, move |c| c.widgets.set_bare(i, true))]
         }
         (Part::Look, Island::Ai) => {
             let all = [(tr("Only rings"), Detail::Rings), (tr("Numbers"), Detail::Numbers), (tr("Names too"), Detail::Names)];
@@ -113,6 +230,29 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
             pick(tr("Window previews on hover"), bar.previews, |c| c.bar.previews ^= true),
             pick(tr("Magnify icons"), bar.magnify, |c| c.bar.magnify ^= true),
         ],
+        (Part::Show, Island::Clock) => {
+            let seconds = pick(tr("Show seconds"), w.clock_seconds, |c| c.widgets.clock_seconds ^= true);
+            let date = pick(tr("Show date"), w.clock_date, |c| c.widgets.clock_date ^= true);
+            vec![seconds, date]
+        }
+        (Part::Show, Island::World) => {
+            // The last one cannot be taken away.
+            let line = |city: City| Choice { off: w.cities == [city], ..pick(tr(city.name()), w.cities.contains(&city), move |c| c.widgets.toggle_city(city)) };
+            City::ALL.iter().copied().map(line).collect()
+        }
+        (Part::Show, Island::Progress) => {
+            let all = [(tr("Day"), Period::Day), (tr("Month"), Period::Month), (tr("Year"), Period::Year)];
+            radio(w.period, &all, |c, v| c.widgets.period = v)
+        }
+        (Part::Show, Island::Battery) => {
+            let all = [(tr("Percent"), BatteryWords::Percent), (tr("Time left"), BatteryWords::Time), (tr("Nothing"), BatteryWords::Nothing)];
+            radio(w.battery_words, &all, |c, v| c.widgets.battery_words = v)
+        }
+        (Part::Show, Island::Switches) => {
+            // The last one cannot be taken away.
+            let line = |s: Switch| Choice { off: w.switches == [s], ..pick(super::system::switch_name(s), w.switches.contains(&s), move |c| c.widgets.toggle_switch(s)) };
+            Switch::ALL.iter().copied().map(line).collect()
+        }
         (Part::Show, Island::Disk) => {
             let all = [(tr("Free space"), DiskShows::Free), (tr("Activity"), DiskShows::Activity)];
             radio(bar.disk, &all, |c, v| c.bar.disk = v)

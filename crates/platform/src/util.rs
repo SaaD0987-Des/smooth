@@ -50,14 +50,38 @@ pub fn now() -> i64 {
 const EPOCH: i64 = 11_644_473_600;
 /// Seconds of local time for a moment in UTC, daylight saving included.
 pub fn to_local(utc: i64) -> i64 {
+    in_zone(utc, None).unwrap_or(utc)
+}
+/// The same for another time zone, by the name Windows has for it, such as `Tokyo Standard Time`.
+pub fn zone_time(utc: i64, zone: &str) -> Option<i64> {
+    let b = reg_bytes(HKEY_LOCAL_MACHINE, &format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\{zone}"), "TZI")?;
+    let long = |at: usize| -> Option<i32> { Some(i32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?)) };
+    let word = |at: usize| -> Option<u16> { Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?)) };
+    let date = |at: usize| -> Option<SYSTEMTIME> {
+        Some(SYSTEMTIME {
+            wYear: word(at)?,
+            wMonth: word(at + 2)?,
+            wDayOfWeek: word(at + 4)?,
+            wDay: word(at + 6)?,
+            wHour: word(at + 8)?,
+            wMinute: word(at + 10)?,
+            wSecond: word(at + 12)?,
+            wMilliseconds: word(at + 14)?,
+        })
+    };
+    let tz = TIME_ZONE_INFORMATION { Bias: long(0)?, StandardBias: long(4)?, DaylightBias: long(8)?, StandardDate: date(12)?, DaylightDate: date(28)?, ..Default::default() };
+    in_zone(utc, Some(&tz))
+}
+/// Without a zone it is the one of this computer.
+fn in_zone(utc: i64, zone: Option<*const TIME_ZONE_INFORMATION>) -> Option<i64> {
     unsafe {
         let t = ((utc + EPOCH) * 10_000_000) as u64;
         let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
         let (mut s, mut l, mut out) = (SYSTEMTIME::default(), SYSTEMTIME::default(), FILETIME::default());
-        if FileTimeToSystemTime(&ft, &mut s).is_err() || SystemTimeToTzSpecificLocalTime(None, &s, &mut l).is_err() || SystemTimeToFileTime(&l, &mut out).is_err() {
-            return utc;
+        if FileTimeToSystemTime(&ft, &mut s).is_err() || SystemTimeToTzSpecificLocalTime(zone, &s, &mut l).is_err() || SystemTimeToFileTime(&l, &mut out).is_err() {
+            return None;
         }
-        ((out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64) as i64 / 10_000_000 - EPOCH
+        Some(((out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64) as i64 / 10_000_000 - EPOCH)
     }
 }
 pub fn local_now() -> i64 {
@@ -167,6 +191,42 @@ pub fn typed_languages() -> Vec<String> {
     let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
     all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
+/// The language of the keyboard where the user is writing, such as `en-US`.
+pub fn keyboard_language() -> String {
+    unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        language_name(GetKeyboardLayout(thread).0 as usize as u16)
+    }
+}
+/// The one after this in a round of so many, if there is another.
+fn next_of(at: Option<usize>, n: usize) -> Option<usize> {
+    (n > 1).then(|| at.map_or(0, |i| (i + 1) % n))
+}
+/// Asks the window the user is writing in to go on to the next keyboard.
+pub fn next_keyboard() {
+    let mut all = [HKL::default(); 32];
+    unsafe {
+        let n = GetKeyboardLayoutList(Some(&mut all)).max(0) as usize;
+        let to = GetForegroundWindow();
+        let now = GetKeyboardLayout(GetWindowThreadProcessId(to, None));
+        if let Some(next) = next_of(all[..n].iter().position(|k| *k == now), n) {
+            let _ = PostMessageW(Some(to), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(all[next].0 as isize));
+        }
+    }
+}
+/// Makes Windows and its apps dark or light, as its own settings do.
+pub fn set_dark(dark: bool) {
+    const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let light = u32::from(!dark);
+    for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+        let _ = reg_set_u32(HKEY_CURRENT_USER, P, name, light);
+    }
+    // So that everything that is open follows at once.
+    let what = w!("ImmersiveColorSet");
+    unsafe {
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
+    }
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {
@@ -256,6 +316,18 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
+}
+/// How many things are in the recycle bin, and how large they are together.
+pub fn bin() -> Option<(u64, u64)> {
+    let mut i = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut i).ok()? };
+    Some((i.i64NumItems.max(0) as u64, i.i64Size.max(0) as u64))
+}
+/// Empties the recycle bin. Windows asks first.
+pub fn empty_bin() {
+    unsafe {
+        let _ = SHEmptyRecycleBinW(None, PCWSTR::null(), 0);
+    }
 }
 /// Show a file selected in its folder.
 pub fn reveal(path: &str) {
@@ -392,6 +464,24 @@ mod tests {
     fn knows_the_language_of_windows() {
         let name = super::ui_language();
         assert!(name.len() >= 2 && name.is_ascii(), "{name}");
+    }
+    #[test]
+    fn knows_the_time_elsewhere() {
+        use smooth_core::config::City;
+        use smooth_core::date::Date;
+        let (winter, summer) = (Date::new(2026, 1, 15).at(720), Date::new(2026, 7, 15).at(720));
+        let ahead = |t: i64, c: City| (super::zone_time(t, c.zone()).unwrap() - t) / 3600;
+        assert_eq!((ahead(winter, City::Tokyo), ahead(summer, City::Tokyo)), (9, 9));
+        assert_eq!((ahead(winter, City::NewYork), ahead(summer, City::NewYork)), (-5, -4));
+        for c in City::ALL {
+            assert!(super::zone_time(winter, c.zone()).is_some(), "{c:?}");
+        }
+        assert!(super::zone_time(winter, "No such zone").is_none());
+    }
+    #[test]
+    fn goes_round_the_keyboards() {
+        assert_eq!([super::next_of(Some(0), 3), super::next_of(Some(2), 3), super::next_of(None, 2)], [Some(1), Some(0), Some(0)]);
+        assert_eq!([super::next_of(Some(0), 1), super::next_of(None, 0)], [None, None]);
     }
     #[test]
     fn sums() {

@@ -5,9 +5,10 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
+use smooth_core::feeds::{CoinDay, Inbox, Leet, Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
+use smooth_core::services::{Reading, Service};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -141,6 +142,7 @@ pub enum Field {
     Town,
     Github,
     Calendar,
+    Leetcode,
     /// A file or address with limits.
     Limits,
     Name,
@@ -150,6 +152,54 @@ pub enum Field {
     Clips,
     /// The search in the gallery of widgets.
     Widgets,
+    /// The key to a service, until it is tried.
+    Key(Service),
+    /// The channel or the site its numbers are about.
+    Site(Service),
+    /// The key to a GitHub account, until it is tried.
+    Token,
+}
+impl Field {
+    /// Never shown, read out or copied.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::Token | Field::Key(_))
+    }
+}
+
+/// Why there is nothing from GitHub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// It does not know the key.
+    Key,
+    /// The key does not open the notifications.
+    Scope,
+    Silence,
+    /// There are no numbers in the answer, or nobody by that name.
+    Missing,
+    /// Windows did not keep the key.
+    Vault,
+}
+/// The connection to a service with a key, which is only in the Credential Manager.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tie {
+    /// There is a key, but its widget is not on the bar, so nobody has asked.
+    Kept,
+    /// A new key is being tried.
+    Checking,
+    On(Reading),
+    /// What is wrong, and whether there is a key all the same.
+    Failed(Trouble, bool),
+}
+/// The connection to a GitHub account. The key itself is only in the Credential Manager.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Hub {
+    #[default]
+    Off,
+    /// A new key is being tried.
+    Checking,
+    On(Inbox),
+    /// What is wrong, and whether there is a key all the same.
+    Failed(Trouble, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -189,6 +239,15 @@ pub enum Claude {
     Code,
 }
 
+/// The buttons of the stopwatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchKey {
+    /// Start, pause, and go on.
+    Flip,
+    Lap,
+    Reset,
+}
+
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
@@ -214,11 +273,34 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
+    /// A page of the home panel.
+    HomeTab(Tab),
+    /// Make Windows dark, or light.
+    WindowsTheme(bool),
+    /// Go on to the next language of the keyboard.
+    NextKeyboard,
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
     TimerPause,
     TimerStop,
+    /// The break between two rounds of focus.
+    Break,
+    Watch(WatchKey),
+    /// Mute the microphone, or not any more.
+    Mic,
+    /// Open or close the form for the key of a service.
+    Tie(Service),
+    /// Forget its key.
+    Untie(Service),
+    /// Open a page and stay here.
+    Visit(String),
+    /// Forget the key to GitHub.
+    HubOff,
+    /// Empty the recycle bin, once Windows has asked.
+    EmptyBin,
+    /// Open the note in the program for such files.
+    Note,
     Tab(Tab),
     Shelf(Shelf),
     /// Copy it and put it where the user was writing.
@@ -311,6 +393,31 @@ pub struct Timer {
 impl Timer {
     pub fn left(&self) -> Duration {
         self.paused.unwrap_or_else(|| self.ends.saturating_duration_since(Instant::now()))
+    }
+}
+
+/// A watch that counts up.
+#[derive(Clone, Debug, Default)]
+pub struct Stopwatch {
+    /// Since when it runs, if it does, and what it had counted before.
+    pub since: Option<Instant>,
+    pub before: Duration,
+    /// When each lap ended, counted from the start.
+    pub laps: Vec<Duration>,
+}
+impl Stopwatch {
+    pub fn gone(&self) -> Duration {
+        self.before + self.since.map_or(Duration::ZERO, |s| s.elapsed())
+    }
+    pub fn press(&mut self, k: WatchKey) {
+        match k {
+            WatchKey::Flip => match self.since.take() {
+                Some(s) => self.before += s.elapsed(),
+                None => self.since = Some(Instant::now()),
+            },
+            WatchKey::Lap => self.laps.push(self.gone()),
+            WatchKey::Reset => *self = Stopwatch::default(),
+        }
     }
 }
 
@@ -434,7 +541,9 @@ pub struct State {
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
+    /// What works the hardest, and what takes the most memory.
     pub top: Vec<os::stats::Process>,
+    pub top_memory: Vec<os::stats::Process>,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -461,6 +570,24 @@ pub struct State {
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    pub watch: Stopwatch,
+    /// Rounds of focus since the start, and whether a break is due.
+    pub rounds: u32,
+    pub rest: bool,
+    /// What is in the file of the note.
+    pub note: String,
+    /// What a dollar is worth in other currencies.
+    pub rates: Option<BTreeMap<String, f64>>,
+    pub coin: Option<(smooth_core::config::Coin, CoinDay)>,
+    pub leet: Option<Leet>,
+    pub hub: Hub,
+    pub ties: BTreeMap<Service, Tie>,
+    /// The tokens OpenCode has used, if it is on this PC.
+    pub opencode: Option<Reading>,
+    /// The service whose form for a key is open. Until it is closed nothing that is copied is kept.
+    pub tying: Option<Service>,
+    /// How many things are in the recycle bin, and how large they are.
+    pub bin: Option<(u64, u64)>,
 
     // The interface itself.
     pub tab: Tab,
@@ -482,6 +609,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// The language of the keyboard where the user is writing, such as `en-US`.
+    pub keyboard: String,
     /// The widget row being dragged in the settings, so it can be lit up.
     pub widget_drag: Option<Island>,
     pub shelf: Shelf,
@@ -527,6 +656,7 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
+            top_memory: vec![],
             notes: vec![],
             notes_denied: false,
             toast: None,
@@ -549,6 +679,18 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            watch: Default::default(),
+            rounds: 0,
+            rest: false,
+            note: String::new(),
+            rates: None,
+            coin: None,
+            leet: None,
+            hub: Hub::Off,
+            ties: Default::default(),
+            opencode: None,
+            tying: None,
+            bin: None,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -565,6 +707,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            keyboard: String::new(),
             widget_drag: None,
             shelf: Shelf::All,
         }
@@ -690,6 +833,20 @@ impl State {
         self.cfg.bar.badges
             && (t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits()))
     }
+    /// How long the next break is: after every fourth round a long one.
+    pub fn break_minutes(&self) -> i64 {
+        if self.rounds > 0 && self.rounds % 4 == 0 {
+            15
+        } else {
+            5
+        }
+    }
+    /// The next event of the coming week that has a time, own ones included.
+    pub fn upcoming(&self) -> Option<(i64, &str)> {
+        let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
+        let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str()));
+        events.chain(own).filter(|e| (self.now - 300..=self.now + 7 * 86_400).contains(&e.0)).min_by_key(|e| e.0)
+    }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
         let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
@@ -740,6 +897,29 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn the_stopwatch_keeps_its_laps() {
+        let mut w = Stopwatch::default();
+        w.press(WatchKey::Flip);
+        assert!(w.since.is_some());
+        w.press(WatchKey::Flip);
+        assert!(w.since.is_none());
+        w.before = Duration::from_secs(90);
+        w.press(WatchKey::Lap);
+        assert_eq!((w.gone(), w.laps.clone()), (Duration::from_secs(90), vec![Duration::from_secs(90)]));
+        w.press(WatchKey::Reset);
+        assert!(w.gone().is_zero() && w.laps.is_empty());
+    }
+    #[test]
+    fn a_long_break_comes_after_four_rounds() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let mut breaks = vec![];
+        for n in 0..=4 {
+            st.rounds = n;
+            breaks.push(st.break_minutes());
+        }
+        assert_eq!(breaks, [5, 5, 5, 5, 15]);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

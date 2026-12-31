@@ -8,6 +8,7 @@ use smooth_compose::Painter;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Bar, Config, Island};
 use smooth_core::date::Date;
+use smooth_core::feeds::{Sky, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
@@ -37,10 +38,14 @@ fn shelf_name(s: Shelf) -> &'static str {
 }
 fn shelf_of(i: Island) -> Shelf {
     match i {
-        Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Tray => Shelf::System,
-        Island::Status | Island::ScreenTime => Shelf::Time,
+        Island::Status | Island::ScreenTime | Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => Shelf::Time,
+        Island::Timer | Island::Focus | Island::Stopwatch | Island::Agenda | Island::DayLine => Shelf::Time,
         Island::Apps | Island::Pill | Island::Wallpaper | Island::ShowDesktop => Shelf::Apps,
-        Island::Ai | Island::Github => Shelf::Accounts,
+        Island::Player | Island::Todo | Island::Note | Island::Whatsapp | Island::Currency => Shelf::Apps,
+        Island::Recent | Island::Bin | Island::Search | Island::Capture | Island::Coin => Shelf::Apps,
+        Island::Ai | Island::Github | Island::Leetcode | Island::Claude | Island::Chatgpt | Island::Inbox => Shelf::Accounts,
+        i if smooth_core::services::counted(i) => Shelf::Accounts,
+        _ => Shelf::System,
     }
 }
 /// The widgets on a shelf. Whoever searches gets those from all of them.
@@ -69,6 +74,40 @@ fn sample(st: &State) -> State {
         Plan { id: id.into(), name: name.into(), maker: name.into(), windows: vec![window], seen: 0, spare: 0 }
     };
     s.accounts = vec![plan("claude", "Claude", 42.0), plan("codex", "Codex", 68.0)];
+    s.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
+    s.screens = vec![smooth_platform::power::Screen { monitor: st.monitor, level: 0.7 }];
+    s.track = Some(smooth_platform::media::Track {
+        app: String::new(),
+        title: "Northern Lights".into(),
+        artist: "The Quiet Hours".into(),
+        cover: None,
+        playing: false,
+        position: 80.0,
+        duration: 200.0,
+        at: std::time::Instant::now(),
+        can_next: true,
+        can_prev: true,
+        can_seek: false,
+        sources: 1,
+    });
+    s.rates = Some(smooth_core::config::Money::ALL.iter().map(|m| (m.code().to_string(), 1.0 + *m as i32 as f64 * 0.25)).collect());
+    let line = (0..96).map(|i| 0.5 + 0.4 * (i as f32 * 0.12).sin()).collect();
+    s.coin = Some((s.cfg.widgets.coin, smooth_core::feeds::CoinDay { price: 1234.5, change: 0.021, line }));
+    s.leet = Some(smooth_core::feeds::Leet { solved: 148, easy: 80, medium: 60, hard: 8, streak: 12 });
+    s.hub = Hub::On(smooth_core::feeds::Inbox { login: "ada".into(), unread: 4, pulls: 2, stars: 128 });
+    s.ties = smooth_core::services::Service::ALL.map(|x| (x, Tie::On(x.sample()))).into();
+    s.opencode = Some(smooth_core::services::Service::Supabase.sample());
+    s.weather = Some(Weather {
+        temp: 18.0,
+        feels: 17.0,
+        wind: 11.0,
+        humidity: 55.0,
+        sky: Sky::Partly,
+        day: true,
+        hours: (0..24u8).map(|i| ((9 + i) % 24, 18.0 + (i % 6) as f32, if i % 3 == 0 { Sky::Clear } else { Sky::Partly }, 0.0)).collect(),
+        days: (0..7).map(|i| (day.add(i), 9.0, 19.0, if i % 2 == 0 { Sky::Partly } else { Sky::Clear })).collect(),
+        sun: Some((6 * 60 + 12, 19 * 60 + 48)),
+    });
     s
 }
 
@@ -280,10 +319,21 @@ mod tests {
         let mut st = state();
         assert!(!bar::connected(&st, Island::Ai) && !bar::connected(&st, Island::Github));
         assert!(bar::connected(&st, Island::Cpu));
+        assert!(!bar::connected(&st, Island::Weather));
 
         let made = sample(&st);
         assert!(bar::connected(&made, Island::Ai));
         assert_eq!(made.github.len(), 7);
+        assert!(bar::connected(&made, Island::Weather));
+        assert!(!bar::connected(&st, Island::Battery) && bar::connected(&made, Island::Battery));
+        assert!(!bar::connected(&st, Island::Brightness) && bar::connected(&made, Island::Brightness));
+        assert!(!bar::connected(&st, Island::Player) && bar::connected(&made, Island::Player));
+        assert!(!bar::connected(&st, Island::Currency) && bar::connected(&made, Island::Currency));
+        assert!(!bar::connected(&st, Island::Coin) && bar::connected(&made, Island::Coin));
+        assert!(!bar::connected(&st, Island::Leetcode) && bar::connected(&made, Island::Leetcode));
+        for i in [Island::Claude, Island::Chatgpt, Island::Inbox].into_iter().chain(smooth_core::services::Service::ALL.map(|s| s.island())) {
+            assert!(!bar::connected(&st, i) && bar::connected(&made, i), "{i:?}");
+        }
         st.cfg.feeds.github = "ada".into();
         assert!(bar::connected(&st, Island::Github));
     }

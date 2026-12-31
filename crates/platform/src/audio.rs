@@ -34,6 +34,8 @@ pub struct Sound {
     pub device: String,
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
+    /// Whether the usual microphone is muted; `None` when there is none.
+    pub mic: Option<bool>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -42,6 +44,8 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    /// The microphone, for every program at once.
+    ToggleMic,
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
@@ -234,6 +238,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let on_device: IMMNotificationClient = refresh().into();
         let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
+        let mut ear: Option<(IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
@@ -283,6 +288,21 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     _ => {}
                 }
             }
+            let current = e.GetDefaultAudioEndpoint(eCapture, eCommunications).ok();
+            let mic = current.as_ref().and_then(|d| d.GetId().ok()).map(take).unwrap_or_default();
+            if ear.as_ref().map_or("", |o| o.1.as_str()) != mic {
+                if let Some(o) = ear.take() {
+                    let _ = o.0.UnregisterControlChangeNotify(&on_volume);
+                }
+                if let Some(v) = current.and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()) {
+                    let _ = v.RegisterControlChangeNotify(&on_volume);
+                    ear = Some((v, mic));
+                }
+            }
+            if let (Cmd::ToggleMic, Some((v, _))) = (&next, &ear) {
+                let m = v.GetMute().is_ok_and(|m| m.as_bool());
+                let _ = v.SetMute(!m, std::ptr::null());
+            }
             match &next {
                 Cmd::Device(id) => {
                     if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
@@ -303,6 +323,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     now.sessions = sessions(d);
                 }
             }
+            now.mic = ear.as_ref().map(|o| o.0.GetMute().is_ok_and(|m| m.as_bool()));
             if now != last {
                 last = now.clone();
                 post(now);

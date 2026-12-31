@@ -8,6 +8,7 @@ use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
+use smooth_core::services::Service;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -239,11 +240,64 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Clock => tr("Clock"),
+        Island::World => tr("World clocks"),
+        Island::Date => tr("Date"),
+        Island::Progress => tr("Progress"),
+        Island::Weather => tr("Weather"),
+        Island::Battery => tr("Battery"),
+        Island::TopCpu => tr("Top CPU"),
+        Island::TopMemory => tr("Top memory"),
+        Island::Switches => tr("Quick switches"),
+        Island::Brightness => tr("Brightness"),
+        Island::Theme => tr("Dark or light"),
+        Island::Notifications => tr("Notifications"),
+        Island::Language => tr("Keyboard language"),
+        Island::Keyboard => tr("On-screen keyboard"),
+        Island::Player => tr("Now playing"),
+        Island::Volume => tr("Volume"),
+        Island::Microphone => tr("Microphone"),
+        Island::Timer => tr("Timer"),
+        Island::Focus => tr("Focus rounds"),
+        Island::Stopwatch => tr("Stopwatch"),
+        Island::Todo => tr("To do"),
+        Island::Note => tr("Note"),
+        Island::Agenda => tr("Next event"),
+        Island::DayLine => tr("Day on a line"),
+        Island::Whatsapp => "WhatsApp",
+        Island::Currency => tr("Currency"),
+        Island::Recent => tr("Recent files"),
+        Island::Bin => tr("Recycle bin"),
+        Island::Search => tr("Search"),
+        Island::Capture => tr("Screenshot"),
+        Island::Coin => tr("Crypto"),
+        Island::Leetcode => "LeetCode",
+        Island::Claude => "Claude",
+        Island::Chatgpt => "ChatGPT",
+        Island::Inbox => tr("GitHub inbox"),
+        Island::Deepseek => Service::Deepseek.name(),
+        Island::Stripe => Service::Stripe.name(),
+        Island::Polar => Service::Polar.name(),
+        Island::Lemon => Service::Lemon.name(),
+        Island::Gumroad => Service::Gumroad.name(),
+        Island::Youtube => Service::Youtube.name(),
+        Island::Plausible => Service::Plausible.name(),
+        Island::Datafast => Service::Datafast.name(),
+        Island::Dub => Service::Dub.name(),
+        Island::Linear => Service::Linear.name(),
+        Island::Resend => Service::Resend.name(),
+        Island::Paddle => Service::Paddle.name(),
+        Island::Dodo => Service::Dodo.name(),
+        Island::Shopify => Service::Shopify.name(),
+        Island::Instagram => Service::Instagram.name(),
+        Island::Supabase => Service::Supabase.name(),
+        Island::Revenue => tr("Total revenue"),
+        Island::Opencode => "OpenCode",
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
 
-fn island_sub(i: Island) -> &'static str {
+pub(super) fn island_sub(i: Island) -> &'static str {
     match i {
         Island::Apps => tr("Start, pinned apps and open windows"),
         Island::Pill => tr("Greeting, music and notifications"),
@@ -256,6 +310,54 @@ fn island_sub(i: Island) -> &'static str {
         Island::Github => tr("Your public contributions"),
         Island::ScreenTime => tr("Time spent in each app"),
         Island::Wallpaper => tr("Change the wallpaper"),
+        Island::Clock => tr("A clock in four styles"),
+        Island::World => tr("The time in up to three cities"),
+        Island::Date => tr("Today, the week and the weather"),
+        Island::Progress => tr("How much of the day, month or year is over"),
+        Island::Weather => tr("The weather in your town"),
+        Island::Battery => tr("The charge in five styles"),
+        Island::TopCpu => tr("The three apps that work the hardest"),
+        Island::TopMemory => tr("The three apps that take the most memory"),
+        Island::Switches => tr("Wi-Fi, Bluetooth, sound and Do not disturb"),
+        Island::Brightness => tr("A slider for this screen"),
+        Island::Theme => tr("Switches Windows between dark and light"),
+        Island::Notifications => tr("Unread ones and Do not disturb"),
+        Island::Language => tr("A click goes on to the next keyboard layout"),
+        Island::Keyboard => tr("Opens the keyboard of Windows"),
+        Island::Player => tr("The song, with its buttons"),
+        Island::Volume => tr("The volume, and what it plays through"),
+        Island::Microphone => tr("Mutes the microphone and the sound for every app"),
+        Island::Timer => tr("Starts a timer with one click"),
+        Island::Focus => tr("Rounds of focus with breaks in between"),
+        Island::Stopwatch => tr("Counts up and keeps every lap"),
+        Island::Todo => tr("The next thing to do"),
+        Island::Note => tr("The first line of a note; a click opens it"),
+        Island::Agenda => tr("What comes next in your calendar"),
+        Island::DayLine => tr("Your events and the daylight, from midnight to midnight"),
+        Island::Whatsapp => tr("Unread messages, from the notifications of Windows"),
+        Island::Currency => tr("What one currency is worth in another"),
+        Island::Recent => tr("The files you used last"),
+        Island::Bin => tr("What the bin holds, and a button to empty it"),
+        Island::Search => tr("Opens the search for apps, files and the web"),
+        Island::Capture => tr("Captures the screen, a window or a part of it"),
+        Island::Coin => tr("The price of a coin and its last 24 hours"),
+        Island::Leetcode => tr("Problems solved and your streak"),
+        Island::Claude => tr("The limits of your Claude plan"),
+        Island::Chatgpt => tr("Codex limits of your ChatGPT plan"),
+        Island::Inbox => tr("Unread notifications, open pull requests and stars"),
+        Island::Deepseek => tr("What is left on your DeepSeek account"),
+        Island::Stripe | Island::Polar | Island::Gumroad | Island::Paddle | Island::Dodo => tr("Net revenue over the last 30 days"),
+        Island::Lemon => tr("Revenue over the last 30 days"),
+        Island::Youtube => tr("Subscribers of your channel"),
+        Island::Plausible | Island::Datafast => tr("Visitors over the last 7 days"),
+        Island::Dub => tr("Clicks on your links over the last 7 days"),
+        Island::Linear => tr("Open issues assigned to you"),
+        Island::Resend => tr("Emails sent over the last 7 days, and how many arrived"),
+        Island::Shopify => tr("Net sales over the last 30 days"),
+        Island::Instagram => tr("Followers of your account"),
+        Island::Supabase => tr("Requests to your project over the last 7 days"),
+        Island::Revenue => tr("What all connected shops made in the last 30 days"),
+        Island::Opencode => tr("Tokens used over the last 7 days"),
         Island::Tray => tr("Only while pinned tray icons are running"),
         Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
     }
@@ -308,6 +410,120 @@ fn app_names_pick(l: &mut List, cfg: &Config) {
     let now = cfg.bar.names();
     let items = [(tr("Hover"), AppNames::Hover), (tr("Always"), AppNames::Always), (tr("Never"), AppNames::Never)];
     l.choose(tr("App names"), "", &items.into_iter().map(|(n, v)| (n.to_string(), now == v, Act::Set(Rc::new(move |c: &mut Config| c.bar.app_names = Some(v))))).collect::<Vec<_>>());
+}
+
+/// Accounts with a button to connect them, and another to let go of them.
+fn account_rows(l: &mut List) {
+    let st = l.ui.st;
+    let ai = &st.cfg.ai;
+    let (connect, disconnect) = (tr("Connect account"), tr("Disconnect account"));
+    l.section(tr("Connected accounts"));
+
+    if ai.claude && (st.claude_ready || st.found.claude) {
+        let now = super::accounts::detail(st, Island::Claude);
+        l.button("Claude", if now.is_empty() { tr("Connected: limits update while you use it") } else { &now }, disconnect, Act::Claude(Claude::Off));
+    } else {
+        // Without Claude Code there may still be the app.
+        let way = if st.found.claude && !st.claude_ready { Claude::App } else { Claude::Code };
+        l.button("Claude", tr("Reads your limits from Claude Code, never your account"), connect, Act::Claude(way));
+    }
+
+    if ai.codex {
+        let now = super::accounts::detail(st, Island::Chatgpt);
+        l.button("ChatGPT", if now.is_empty() { tr("No limits yet. Codex writes them down while you use it") } else { &now }, disconnect, Act::Set(Rc::new(|c: &mut Config| c.ai.codex = false)));
+    } else {
+        l.button("ChatGPT", tr("Reads what Codex writes down on this PC, no key needed"), connect, Act::Set(Rc::new(|c: &mut Config| c.ai.codex = true)));
+    }
+
+    let why = |t: Trouble| match t {
+        Trouble::Key => tr("GitHub does not know this token"),
+        Trouble::Scope => tr("This token may not read notifications"),
+        Trouble::Silence | Trouble::Missing => tr("GitHub does not answer"),
+        Trouble::Vault => tr("Windows did not keep the token"),
+    };
+    let sub = match &st.hub {
+        Hub::On(n) => return l.button(&format!("GitHub · {}", n.login), &super::accounts::detail(st, Island::Inbox), disconnect, Act::HubOff),
+        Hub::Failed(t, true) => return l.button("GitHub", why(*t), disconnect, Act::HubOff),
+        Hub::Checking => {
+            l.row("GitHub", tr("Asking GitHub…"), 0.0);
+            return;
+        }
+        Hub::Failed(t, false) => why(*t),
+        Hub::Off => tr("A classic token with only the notifications scope"),
+    };
+    l.field("GitHub", sub, Field::Token, "ghp_…");
+    l.button(tr("Connect GitHub"), tr("The token goes only into the Credential Manager of Windows"), connect, Act::Submit(Field::Token));
+    let page = "https://github.com/settings/tokens/new?scopes=notifications&description=Smooth";
+    l.button(tr("Create a token"), tr("Opens GitHub with the right box ticked"), tr("Open"), Act::Url(page.into()));
+}
+
+/// Which key a service wants.
+fn wanted(s: Service) -> &'static str {
+    match s {
+        Service::Deepseek => tr("Any API key of your account"),
+        Service::Stripe => tr("A restricted key with read access to Balance"),
+        Service::Polar => tr("An organization token with only the metrics:read scope"),
+        Service::Lemon => tr("An API key from the settings of your store"),
+        Service::Gumroad => tr("The access token of an application with the view_sales scope"),
+        Service::Youtube => tr("A Google API key with the YouTube Data API v3 switched on"),
+        Service::Plausible => tr("A Stats API key"),
+        Service::Datafast => tr("A website key, which starts with df_"),
+        Service::Dub => tr("A key that may read analytics, which needs a Pro plan"),
+        Service::Linear => tr("A personal API key that may only read"),
+        Service::Resend => tr("A key with full access, as one for sending cannot read"),
+        Service::Paddle => tr("An API key with the metrics.read permission"),
+        Service::Dodo => tr("An API key from the developer page of Dodo Payments"),
+        Service::Shopify => tr("The client ID and the secret of your app, with a colon in between"),
+        Service::Instagram => tr("A token from the app dashboard of Meta, good for 60 days"),
+        Service::Supabase => tr("A personal access token that may read analytics"),
+    }
+}
+
+/// The services with a key. A click opens a small form below the row.
+fn service_rows(l: &mut List) {
+    let st = l.ui.st;
+    l.section(tr("Services with a key"));
+    for s in Service::ALL {
+        let name = s.name();
+        let why = |t: Trouble| match t {
+            Trouble::Key => tr("{} does not know this key").replace("{}", name),
+            Trouble::Scope => tr("This key or plan does not allow it").to_string(),
+            Trouble::Missing => tr("No numbers came back. Check the key and the name").to_string(),
+            Trouble::Silence => tr("{} does not answer").replace("{}", name),
+            Trouble::Vault => tr("Windows did not keep the key").to_string(),
+        };
+        let (sub, kept) = match st.ties.get(&s) {
+            Some(Tie::On(_)) => (super::accounts::detail(st, s.island()), true),
+            Some(Tie::Kept) => (tr("Connected. Its numbers come once the widget is on the bar").to_string(), true),
+            Some(Tie::Failed(t, kept)) => (why(*t), *kept),
+            Some(Tie::Checking) => {
+                l.row(name, &tr("Asking {}…").replace("{}", name), 0.0);
+                continue;
+            }
+            None => (island_sub(s.island()).to_string(), false),
+        };
+        if kept {
+            l.button(name, &sub, tr("Disconnect account"), Act::Untie(s));
+            continue;
+        }
+        let open = st.tying == Some(s);
+        l.button(name, &sub, if open { tr("Close") } else { tr("Connect account") }, Act::Tie(s));
+        if !open {
+            continue;
+        }
+        match s {
+            Service::Youtube => l.field(tr("Your channel"), "", Field::Site(s), "@name"),
+            Service::Plausible => l.field(tr("Your site"), "", Field::Site(s), "example.com"),
+            Service::Shopify => l.field(tr("Your store"), "", Field::Site(s), "name.myshopify.com"),
+            Service::Supabase => l.field(tr("Your project"), "", Field::Site(s), "abcdefghijklmnopqrst"),
+            _ => {}
+        }
+        l.field(tr("Your key"), wanted(s), Field::Key(s), &s.hint());
+        l.button(tr("Get a key"), tr("Opens the page where keys are made"), tr("Open"), Act::Visit(s.page().into()));
+        let title = tr("Connect {} now").replace("{}", name);
+        l.button(&title, tr("The key goes only into the Credential Manager of Windows"), tr("Connect account"), Act::Submit(Field::Key(s)));
+        l.note(tr("While this is open, nothing you copy is kept in the stash."));
+    }
 }
 
 fn rows(l: &mut List, p: Page) {
@@ -618,6 +834,8 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
         Page::Feeds => {
+            account_rows(l);
+            service_rows(l);
             l.section(tr("Weather"));
             match &cfg.weather.town {
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
@@ -643,8 +861,11 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
-            l.section(tr("Accounts"));
+            l.section(tr("Public profiles"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            l.field("LeetCode", tr("Shows public statistics of this user"), Field::Leetcode, tr("User name"));
+            l.section(tr("Currency"));
+            l.button("ExchangeRate-API", tr("Rates for the currency widget, once a day"), tr("Open"), Act::Url("https://www.exchangerate-api.com".into()));
         }
         Page::Privacy => {
             l.section(tr("What stays here"));
@@ -653,6 +874,11 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("The currency widget asks ExchangeRate-API for rates while it is on the bar."));
+            l.note(tr("In the same way the crypto widget asks Binance, and the LeetCode widget asks leetcode.com."));
+            l.note(tr("Keys of connected accounts are kept in the Credential Manager of Windows, never in the settings or the stash. The GitHub key is sent only to GitHub."));
+            l.note(tr("Every other key is sent only to its own service: once when you connect it, and then while its widget is on the bar."));
+            l.note(tr("While the total revenue is on the bar, it asks every connected shop, and ExchangeRate-API for rates."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

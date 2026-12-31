@@ -1,4 +1,5 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::state::{Hub, Tie, Trouble};
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -6,6 +7,7 @@ use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
+use smooth_core::services::{self, Reading, Service};
 use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
@@ -34,7 +36,8 @@ pub enum Msg {
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
-    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    /// With what works the hardest and what takes the most memory, if that was asked for.
+    Stats(os::stats::Stats, Option<(Vec<os::stats::Process>, Vec<os::stats::Process>)>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -55,6 +58,17 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    /// What a dollar is worth in other currencies, if somebody said.
+    Rates(Option<std::collections::BTreeMap<String, f64>>),
+    /// The last day of a coin, if somebody said.
+    Coin(smooth_core::config::Coin, Option<feeds::CoinDay>),
+    Leet(Option<feeds::Leet>),
+    Hub(Hub),
+    /// How it is with a service; nothing where there is no key.
+    Tie(Service, Option<Tie>),
+    Opencode(Option<Reading>),
+    /// How many things are in the recycle bin, and how large they are.
+    Bin(Option<(u64, u64)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -150,6 +164,8 @@ pub fn clips(link: &Link) -> Sender<()> {
             let from = os::clipboard::owner_program().unwrap_or_default();
             let plain = |kind| Some(Copied { kind, picture: None, small: None });
             let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
+                // The stash is a file that anybody can read.
+                os::clipboard::Clip::Text(t) if feeds::is_github_key(&t) || services::is_key(&t) => None,
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
@@ -200,10 +216,11 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
 pub struct StatsAsk {
     pub disks: bool,
     pub disk_activity: bool,
-    pub top: Option<bool>,
+    /// Also the hungriest apps.
+    pub top: bool,
 }
 
-/// Measures the computer when asked: `Some(true)` also lists what takes the most memory, `Some(false)` processor.
+/// Measures the computer when asked.
 pub fn stats(link: &Link) -> Sender<StatsAsk> {
     let (tx, rx) = channel::<StatsAsk>();
     let link = link.clone();
@@ -214,12 +231,17 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
                 ask = next;
             }
             let now = s.sample(ask.disks, ask.disk_activity);
-            let list = match ask.top {
-                Some(m) => Some(s.top(6, m)),
-                None => {
-                    s.clear_top();
-                    None
-                }
+            let list = if ask.top {
+                // One look at the processes is enough for both.
+                let mut cpu = s.top(usize::MAX, false);
+                let mut memory = cpu.clone();
+                memory.sort_by_key(|p| std::cmp::Reverse(p.memory));
+                memory.truncate(6);
+                cpu.truncate(6);
+                Some((cpu, memory))
+            } else {
+                s.clear_top();
+                None
             };
             link.send(Msg::Stats(now, list));
         }
@@ -320,7 +342,7 @@ pub fn files(link: &Link, query: String) {
 
 pub fn weather(link: &Link, t: &Town) {
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
+        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=7",
         t.lat, t.lon
     );
     let link = link.clone();
@@ -369,6 +391,141 @@ pub fn github(link: &Link, user: &str) {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(feeds::contributions(&t)));
         }
+    });
+}
+
+/// What money is worth, from ExchangeRate-API. It has new numbers once a day.
+pub fn rates(link: &Link) {
+    let link = link.clone();
+    thread("rates", move || link.send(Msg::Rates(os::web::get("https://open.er-api.com/v6/latest/USD").ok().and_then(|j| feeds::rates(&j)))));
+}
+
+/// The last 24 hours of a coin against the dollar, from the public market data of Binance.
+pub fn coin(link: &Link, coin: smooth_core::config::Coin) {
+    let url = format!("https://data-api.binance.vision/api/v3/klines?symbol={}USDT&interval=15m&limit=96", coin.code());
+    let link = link.clone();
+    thread("coin", move || link.send(Msg::Coin(coin, os::web::get(&url).ok().and_then(|j| feeds::coin(&j)))));
+}
+/// The public numbers of a LeetCode profile, asked for as the site itself does.
+pub fn leetcode(link: &Link, user: &str) {
+    if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return;
+    }
+    let query = "query($u: String!) { matchedUser(username: $u) { submitStatsGlobal { acSubmissionNum { difficulty count } } userCalendar { submissionCalendar } } }";
+    let ask = serde_json::json!({ "query": query, "variables": { "u": user } }).to_string();
+    let link = link.clone();
+    thread("leetcode", move || {
+        let today = Date::of(os::util::now());
+        link.send(Msg::Leet(os::web::post("https://leetcode.com/graphql", &ask).ok().and_then(|j| feeds::leetcode(&j, today))));
+    });
+}
+/// What the key to GitHub is called in the Credential Manager.
+const GITHUB: &str = "github";
+static HUB: AtomicU64 = AtomicU64::new(0);
+/// Look at what waits on GitHub. A new key is tried first, and kept only if it works.
+pub fn hub(link: &Link, new: Option<String>) {
+    let link = link.clone();
+    let turn = HUB.fetch_add(1, SeqCst) + 1;
+    thread("github inbox", move || {
+        let fresh = new.is_some();
+        let key = new.or_else(|| os::vault::read(GITHUB));
+        let found = key.as_deref().map(inbox);
+        // Disconnected, or tried again, in the meantime.
+        if HUB.load(SeqCst) != turn {
+            return;
+        }
+        let now = match (found, key) {
+            (Some(Ok(_)), Some(k)) if fresh && os::vault::keep(GITHUB, &k).is_err() => Hub::Failed(Trouble::Vault, false),
+            (Some(Ok(i)), _) => Hub::On(i),
+            (Some(Err(t)), _) => Hub::Failed(t, !fresh),
+            (None, _) => Hub::Off,
+        };
+        link.send(Msg::Hub(now));
+    });
+}
+/// Forget the key. `true` when there is none any more.
+pub fn forget_hub() -> bool {
+    HUB.fetch_add(1, SeqCst);
+    os::vault::forget(GITHUB)
+}
+fn inbox(key: &str) -> Result<feeds::Inbox, Trouble> {
+    const QUERY: &str = "query { viewer { login pullRequests(states: OPEN) { totalCount } repositories(first: 100, ownerAffiliations: OWNER, isFork: false, orderBy: {field: STARGAZERS, direction: DESC}) { nodes { stargazerCount } } } }";
+    let why = |e: os::Error| match os::web::refused(&e) {
+        Some(401) => Trouble::Key,
+        Some(403 | 404) => Trouble::Scope,
+        _ => Trouble::Silence,
+    };
+    let ask = serde_json::json!({ "query": QUERY }).to_string();
+    let account = os::web::post_as(key, "https://api.github.com/graphql", &ask).map_err(why)?;
+    let notes = os::web::get_as(key, "https://api.github.com/notifications?per_page=50").map_err(why)?;
+    feeds::inbox(&account, &notes).ok_or(Trouble::Silence)
+}
+/// The tokens OpenCode has used in the last week, from what it writes down on this PC.
+pub fn opencode(link: &Link) {
+    let link = link.clone();
+    thread("opencode", move || {
+        let today = Date::of(os::util::local_now());
+        link.send(Msg::Opencode(os::opencode::tokens(7).map(|all| services::tokens(&all, today))));
+    });
+}
+/// Which attempt at each service is the last one.
+static TIES: Mutex<std::collections::BTreeMap<Service, u64>> = Mutex::new(std::collections::BTreeMap::new());
+fn next_try(s: Service) -> u64 {
+    let mut all = TIES.lock().unwrap();
+    let n = all.entry(s).or_default();
+    *n += 1;
+    *n
+}
+/// See how it is with a service. A new key is tried first, and kept only if it works. Without `look` it is only
+/// seen whether there is a key.
+pub fn tie(link: &Link, s: Service, new: Option<String>, site: String, look: bool) {
+    let link = link.clone();
+    let turn = next_try(s);
+    thread("service", move || {
+        let fresh = new.is_some();
+        let key = new.or_else(|| os::vault::read(s.id()));
+        let found = key.as_deref().filter(|_| fresh || look).map(|k| numbers(s, k, &site));
+        // Disconnected, or tried again, in the meantime.
+        if TIES.lock().unwrap().get(&s) != Some(&turn) {
+            return;
+        }
+        let now = match (found, key) {
+            (_, None) => None,
+            (None, _) => Some(Tie::Kept),
+            (Some(Ok(_)), Some(k)) if fresh && os::vault::keep(s.id(), &k).is_err() => Some(Tie::Failed(Trouble::Vault, false)),
+            (Some(Ok(r)), _) => Some(Tie::On(r)),
+            (Some(Err(t)), _) => Some(Tie::Failed(t, !fresh)),
+        };
+        link.send(Msg::Tie(s, now));
+    });
+}
+/// Forget the key of a service. `true` when there is none any more.
+pub fn untie(s: Service) -> bool {
+    next_try(s);
+    os::vault::forget(s.id())
+}
+fn numbers(s: Service, key: &str, site: &str) -> Result<Reading, Trouble> {
+    let answer = s.read(key, site, os::util::now(), |q| os::web::with_head(&q.head, &q.url, q.body.as_deref()));
+    match answer {
+        Ok(r) => r.ok_or(Trouble::Missing),
+        Err(e) => Err(match os::web::refused(&e) {
+            Some(400 | 401) => Trouble::Key,
+            Some(402 | 403) => Trouble::Scope,
+            Some(404) => Trouble::Missing,
+            _ => Trouble::Silence,
+        }),
+    }
+}
+
+pub fn bin(link: &Link) {
+    let link = link.clone();
+    thread("bin", move || link.send(Msg::Bin(os::util::bin())));
+}
+pub fn empty_bin(link: &Link) {
+    let link = link.clone();
+    thread("bin", move || {
+        os::util::empty_bin();
+        link.send(Msg::Bin(os::util::bin()));
     });
 }
 

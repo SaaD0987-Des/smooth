@@ -60,6 +60,12 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        if matches!(name, "widgets-time" | "widgets-system" | "widgets-daily" | "widgets-tools" | "widgets-accounts" | "widgets-services") {
+            let (w, h, bgra) = looks(&gfx, &mut st, name, scale)?;
+            let out = args.get(1).map_or("out.png", |s| s.as_str());
+            os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra })?;
+            return Ok(());
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -489,6 +495,65 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     Ok((pw, ph, px))
 }
 
+/// Every look of the widgets for the time and the weather, of those for the system, or of those for the day. The clock
+/// has a second row, with seconds and the date.
+fn looks(gfx: &Rc<Gfx>, st: &mut State, name: &str, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut rows = vec![(Island::Clock, false), (Island::Clock, true), (Island::World, false), (Island::Date, false), (Island::Progress, false), (Island::Weather, false)];
+    if name == "widgets-services" {
+        rows = smooth_core::services::Service::ALL.map(|s| (s.island(), false)).to_vec();
+        rows.extend([(smooth_core::config::Island::Revenue, false), (smooth_core::config::Island::Opencode, false)]);
+    }
+    if name == "widgets-accounts" {
+        rows = views::accounts::ALL.map(|i| (i, false)).to_vec();
+    }
+    if name == "widgets-tools" {
+        rows = views::tools::ALL.map(|i| (i, false)).to_vec();
+    }
+    if name == "widgets-daily" {
+        rows = views::daily::ALL.map(|i| (i, false)).to_vec();
+    }
+    if name == "widgets-system" {
+        let all = [Island::Battery, Island::TopCpu, Island::TopMemory, Island::Switches, Island::Brightness, Island::Theme, Island::Notifications, Island::Language, Island::Keyboard];
+        rows = all.map(|i| (i, false)).to_vec();
+    }
+    let (mut all, mut wide, mut y) = (vec![], 0.0f32, 30.0f32);
+    for (i, more) in rows {
+        let (mut x, mut high) = (30.0f32, 0.0f32);
+        let mut acts: Vec<Act> = views::options::choices(st, i, Part::Look).into_iter().map(|c| c.act).collect();
+        if acts.is_empty() {
+            // It has only one look.
+            acts.push(Act::None);
+        }
+        for look in acts {
+            if let Act::Set(set) = look {
+                set(&mut st.cfg);
+            }
+            (st.cfg.widgets.clock_seconds, st.cfg.widgets.clock_date) = (more, more);
+            let (w, h) = views::bar::size(st, &gfx.shared, ctx, i);
+            all.push((st.cfg.clone(), i, rect(x, y, w, h)));
+            x += w + 14.0;
+            high = high.max(h);
+        }
+        wide = wide.max(x);
+        y += high + 16.0;
+    }
+    let (pw, ph) = (((wide + 16.0) * scale) as u32, ((y + 14.0) * scale) as u32);
+    let px = gfx.offscreen(pw, ph, scale, |p| {
+        match &st.wallpaper {
+            Some(b) => p.image(b, p.area(), 0.0, 1.0),
+            None => p.fill_gradient(p.area(), 0.0, &[(0.0, rgb(0x3a4a7a)), (1.0, rgb(0xb0688c))], true),
+        }
+        for (cfg, i, r) in &all {
+            st.cfg.clone_from(cfg);
+            let what = What::Island(*i);
+            glass(p, st, *r, views::radius(&st.cfg, &what, r.h));
+            view(p, st, ctx, &what, *r);
+        }
+    })?;
+    Ok((pw, ph, px))
+}
+
 /// A made-up day, so that every view has something to show.
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
@@ -595,6 +660,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         device: "a".into(),
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
+        mic: Some(true),
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
     let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
@@ -626,6 +692,17 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         .map(|p| os::stats::Process { exe: format!(r"C:\Windows\{}.exe", p.0), cpu: p.1, memory: p.2 << 20 })
         .collect();
     let utc = os::util::now();
+    st.top_memory = st.top.clone();
+    st.keyboard = "en-US".into();
+    st.note = "Ask for the tide table at the desk".into();
+    let line = (0..96).map(|i| 0.5 + 0.4 * (i as f32 * 0.12).sin()).collect();
+    st.coin = Some((smooth_core::config::Coin::Btc, smooth_core::feeds::CoinDay { price: 1234.5, change: 0.021, line }));
+    st.leet = Some(smooth_core::feeds::Leet { solved: 148, easy: 80, medium: 60, hard: 8, streak: 12 });
+    st.bin = Some((14, 320 << 20));
+    st.hub = Hub::On(smooth_core::feeds::Inbox { login: "ada".into(), unread: 4, pulls: 2, stars: 128 });
+    st.ties = smooth_core::services::Service::ALL.map(|s| (s, Tie::On(s.sample()))).into();
+    st.opencode = Some(smooth_core::services::Service::Supabase.sample());
+    st.rates = Some([("USD", 1.0), ("EUR", 0.92)].map(|r| (r.0.to_string(), r.1)).into());
     let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note {
         id,
         app: app.into(),
@@ -663,6 +740,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         day: true,
         hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
         days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
+        sun: Some((4 * 60 + 52, 20 * 60 + 21)),
     });
     let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
     let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };

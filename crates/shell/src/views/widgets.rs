@@ -3,7 +3,7 @@ use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
-use smooth_core::date::{Date, DAY};
+use smooth_core::date::{countdown, Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
@@ -13,6 +13,8 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+/// How many laps of the stopwatch its panel shows, the last ones.
+const LAPS: usize = 10;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -34,6 +36,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
+            Island::Stopwatch => (300.0, PAD * 2.0 + 34.0 + st.watch.laps.len().clamp(1, LAPS) as f32 * 28.0),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
@@ -131,6 +134,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
         }
         Island::Ai => limits(ui, a),
+        Island::Stopwatch => laps(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
@@ -161,6 +165,25 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
+/// Each lap: how long it took, and when it ended.
+fn laps(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    title(ui, &mut a, tr("Stopwatch"), &countdown(st.watch.gone().as_secs() as i64));
+    a.cut_top(4.0);
+    let all = &st.watch.laps;
+    if all.is_empty() {
+        return ui.text(tr("No laps yet"), a.cut_top(28.0), 13.0, 400, c.dim);
+    }
+    let time = |d: std::time::Duration| format!("{}.{}", countdown(d.as_secs() as i64), d.subsec_millis() / 100);
+    for (n, at) in all.iter().enumerate().skip(all.len().saturating_sub(LAPS)) {
+        let before = if n > 0 { all[n - 1] } else { std::time::Duration::ZERO };
+        let mut r = a.cut_top(28.0);
+        ui.right(&time(*at), r.cut_right(84.0), 12.5, 400, c.dim);
+        ui.right(&time(at.saturating_sub(before)), r.cut_right(84.0), 13.0, 600, c.text);
+        ui.text(&format!("{} {}", tr("Lap"), n + 1), r, 13.0, 400, c.text);
+    }
+}
+
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     let c = ui.c;
     let r = a.cut_top(80.0);
@@ -184,7 +207,8 @@ fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     let (st, c) = (ui.st, ui.c);
     ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, a.cut_top(28.0), 12.5, 600, c.dim);
     a.cut_top(6.0);
-    for p in st.top.iter().take(TOP) {
+    let list = if memory { &st.top_memory } else { &st.top };
+    for p in list.iter().take(TOP) {
         let mut r = a.cut_top(38.0);
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
         r.cut_left(10.0);
@@ -236,7 +260,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         ui.p.fill_gradient(rect(b.x + b.w * (l - lo) / k, b.y, (b.w * (h - l) / k).max(5.0), 5.0), 2.5, &[(0.0, c.accent), (1.0, c.warn)], true);
     }
 }
-fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
+pub fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
     use smooth_core::feeds::Sky::*;
     match s {
         Clear => tr("Clear"),
