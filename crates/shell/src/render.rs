@@ -60,8 +60,8 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
-        if name == "widgets-time" || name == "widgets-system" {
-            let (w, h, bgra) = looks(&gfx, &mut st, name == "widgets-system", scale)?;
+        if matches!(name, "widgets-time" | "widgets-system" | "widgets-daily") {
+            let (w, h, bgra) = looks(&gfx, &mut st, name, scale)?;
             let out = args.get(1).map_or("out.png", |s| s.as_str());
             os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra })?;
             return Ok(());
@@ -495,12 +495,15 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     Ok((pw, ph, px))
 }
 
-/// Every look of the widgets for the time and the weather, or of those for the system. The clock has a second row, with
-/// seconds and the date.
-fn looks(gfx: &Rc<Gfx>, st: &mut State, system: bool, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+/// Every look of the widgets for the time and the weather, of those for the system, or of those for the day. The clock
+/// has a second row, with seconds and the date.
+fn looks(gfx: &Rc<Gfx>, st: &mut State, name: &str, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let mut rows = vec![(Island::Clock, false), (Island::Clock, true), (Island::World, false), (Island::Date, false), (Island::Progress, false), (Island::Weather, false)];
-    if system {
+    if name == "widgets-daily" {
+        rows = views::daily::ALL.map(|i| (i, false)).to_vec();
+    }
+    if name == "widgets-system" {
         let all = [Island::Battery, Island::TopCpu, Island::TopMemory, Island::Switches, Island::Brightness, Island::Theme, Island::Notifications, Island::Language, Island::Keyboard];
         rows = all.map(|i| (i, false)).to_vec();
     }
@@ -647,6 +650,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         device: "a".into(),
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
+        mic: Some(true),
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
     let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
@@ -680,6 +684,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let utc = os::util::now();
     st.top_memory = st.top.clone();
     st.keyboard = "en-US".into();
+    st.note = "Ask for the tide table at the desk".into();
+    st.rates = Some([("USD", 1.0), ("EUR", 0.92)].map(|r| (r.0.to_string(), r.1)).into());
     let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note {
         id,
         app: app.into(),

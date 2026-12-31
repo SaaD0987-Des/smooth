@@ -1,5 +1,5 @@
 //! The bar: the islands and the pill at rest.
-use super::{faces, system};
+use super::{daily, faces, system};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -56,6 +56,10 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
+    /// How wide a line of text gets here, up to a limit.
+    pub(super) fn wide(&self, s: &str, size: f32, weight: u16, most: f32) -> f32 {
+        (self.sh.measure(s, size * self.k, weight, None).0.ceil() + 2.0).min(most * self.k)
+    }
     pub(super) fn icon(&mut self, glyph: char, size: f32, col: Color) {
         let size = size * self.k;
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
@@ -87,7 +91,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop | Island::Keyboard => Some(s.label.clone()),
-            _ if st.cfg.widgets.only_ring(i) || faces::wordless(st, i) || system::wordless(st, i) => Some(s.detail.clone()),
+            _ if st.cfg.widgets.only_ring(i) || faces::wordless(st, i) || system::wordless(st, i) || daily::wordless(i) => Some(s.detail.clone()),
             _ => None,
         };
     } else {
@@ -128,6 +132,8 @@ pub fn connected(st: &State, i: Island) -> bool {
         Island::Weather => st.weather.is_some(),
         Island::Battery => st.battery.is_some(),
         Island::Brightness => !st.screens.is_empty(),
+        Island::Player => st.track.is_some(),
+        Island::Currency => st.rates.is_some(),
         _ => true,
     }
 }
@@ -151,7 +157,7 @@ fn detail(st: &State, i: Island) -> String {
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => faces::detail(st, i),
         Island::Battery | Island::TopCpu | Island::TopMemory | Island::Theme | Island::Language => system::detail(st, i),
-        _ => String::new(),
+        _ => daily::detail(st, i),
     }
 }
 
@@ -207,8 +213,13 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Theme => go("Dark or light", Act::WindowsTheme(!st.look.dark)),
         Island::Language => go("Keyboard language", Act::NextKeyboard),
         Island::Keyboard => go("On-screen keyboard", Act::Url("osk.exe".into())),
-        // These are made of buttons.
-        Island::Status | Island::Apps | Island::Tray | Island::Switches | Island::Brightness | Island::Notifications => None,
+        Island::Note => go("Note", Act::Note),
+        Island::Agenda => go("Next event", Act::Toggle(What::Home)),
+        Island::DayLine => go("Day on a line", Act::Toggle(What::Home)),
+        Island::Whatsapp => Some(("WhatsApp".into(), daily::open_whatsapp(st))),
+        Island::Currency => go("Currency", daily::swap()),
+        // The others are made of buttons.
+        _ => None,
     }
 }
 

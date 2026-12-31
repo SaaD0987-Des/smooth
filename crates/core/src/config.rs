@@ -121,6 +121,19 @@ choice!(
     /// The language of the keyboard as `EN` or as `en-US`.
     LanguageLook { Short, Whole }
 );
+choice!(
+    /// How the song is shown: with its cover and all buttons, without the cover, as one round button, or with a line.
+    PlayerLook { Full, Compact, Round, Line }
+);
+choice!(VolumeLook { Slider, Device });
+choice!(
+    /// How the next event says when it is.
+    AgendaLook { Soon, Time }
+);
+choice!(
+    /// The currencies that can be exchanged.
+    Money { Usd, Eur, Gbp, Pkr, Inr, Aed, Sar, Try, Jpy, Cny, Cad, Aud }
+);
 
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
@@ -203,6 +216,25 @@ impl City {
     }
 }
 
+impl Money {
+    pub fn code(self) -> &'static str {
+        match self {
+            Money::Usd => "USD",
+            Money::Eur => "EUR",
+            Money::Gbp => "GBP",
+            Money::Pkr => "PKR",
+            Money::Inr => "INR",
+            Money::Aed => "AED",
+            Money::Sar => "SAR",
+            Money::Try => "TRY",
+            Money::Jpy => "JPY",
+            Money::Cny => "CNY",
+            Money::Cad => "CAD",
+            Money::Aud => "AUD",
+        }
+    }
+}
+
 impl Period {
     /// How much of it is over at a moment of local time, 0 to 1.
     pub fn gone(self, now: i64) -> f32 {
@@ -244,6 +276,18 @@ pub enum Island {
     Notifications,
     Language,
     Keyboard,
+    Player,
+    Volume,
+    Microphone,
+    Timer,
+    Focus,
+    Stopwatch,
+    Todo,
+    Note,
+    Agenda,
+    DayLine,
+    Whatsapp,
+    Currency,
     Tray,
     ShowDesktop,
 }
@@ -275,6 +319,18 @@ impl Island {
         Island::Notifications,
         Island::Language,
         Island::Keyboard,
+        Island::Player,
+        Island::Volume,
+        Island::Microphone,
+        Island::Timer,
+        Island::Focus,
+        Island::Stopwatch,
+        Island::Todo,
+        Island::Note,
+        Island::Agenda,
+        Island::DayLine,
+        Island::Whatsapp,
+        Island::Currency,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -451,7 +507,7 @@ impl Bar {
     pub const ICON_SPACING_DEFAULT: f32 = 8.0;
 
     /// The order a new bar starts with, and the one a reset of the order goes back to.
-    pub const DEFAULT_ORDER: [Island; 27] = [
+    pub const DEFAULT_ORDER: [Island; 39] = [
         Island::Apps,
         Island::Pill,
         Island::Disk,
@@ -477,6 +533,18 @@ impl Bar {
         Island::Notifications,
         Island::Language,
         Island::Keyboard,
+        Island::Player,
+        Island::Volume,
+        Island::Microphone,
+        Island::Timer,
+        Island::Focus,
+        Island::Stopwatch,
+        Island::Todo,
+        Island::Note,
+        Island::Agenda,
+        Island::DayLine,
+        Island::Whatsapp,
+        Island::Currency,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -588,6 +656,12 @@ pub struct Widgets {
     pub theme: ThemeLook,
     pub bell: BellLook,
     pub language: LanguageLook,
+    pub player: PlayerLook,
+    pub volume: VolumeLook,
+    pub agenda: AgendaLook,
+    /// Never the same two.
+    pub money_from: Money,
+    pub money_to: Money,
 }
 
 impl Default for Widgets {
@@ -619,6 +693,11 @@ impl Default for Widgets {
             theme: ThemeLook::Full,
             bell: BellLook::Both,
             language: LanguageLook::Short,
+            player: PlayerLook::Full,
+            volume: VolumeLook::Slider,
+            agenda: AgendaLook::Soon,
+            money_from: Money::Usd,
+            money_to: Money::Eur,
         }
     }
 }
@@ -1012,6 +1091,9 @@ impl Config {
         if w.switches.is_empty() {
             w.switches = Widgets::default().switches;
         }
+        if w.money_from == w.money_to {
+            w.money_to = if w.money_from == Money::Eur { Money::Usd } else { Money::Eur };
+        }
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         self.bar.corner_radius = if self.bar.corner_radius.is_finite() { self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round() } else { Bar::CORNER_RADIUS_DEFAULT };
         self.bar.height = if self.bar.height.is_finite() { self.bar.height.clamp(Bar::HEIGHT_MIN, Bar::HEIGHT_MAX).round() } else { Bar::HEIGHT_DEFAULT };
@@ -1379,6 +1461,15 @@ mod tests {
         assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
         assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
         assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn money_is_exchanged_for_another_kind() {
+        let c = Config::parse("[widgets]\nmoney_from = \"pkr\"\nmoney_to = \"pkr\"\n");
+        assert_eq!((c.widgets.money_from, c.widgets.money_to), (Money::Pkr, Money::Eur));
+        let c = Config::parse("[widgets]\nmoney_from = \"eur\"\n");
+        assert_eq!((c.widgets.money_from, c.widgets.money_to), (Money::Eur, Money::Usd));
+        assert!(!c.bar.shown(Island::Currency) && c.bar.order.contains(&Island::Currency));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

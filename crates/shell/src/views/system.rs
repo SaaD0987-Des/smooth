@@ -22,7 +22,7 @@ pub(super) fn paint(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Notifications => bell(f, st),
         Island::Language => language(f, st),
         Island::Keyboard => f.icon(g::KEYBOARD, 18.0, f.c.text),
-        _ => {}
+        _ => super::daily::paint(f, st, i),
     }
 }
 
@@ -186,7 +186,7 @@ fn top(f: &mut Flow, st: &State, memory: bool) {
 }
 
 /// A round switch. `None`: this computer has no such thing.
-fn switch(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: Act) {
+pub(super) fn switch(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
     ui.p.fill(r, r.h / 2.0, if lit { c.accent } else { c.track });
@@ -248,7 +248,7 @@ fn bell(f: &mut Flow, st: &State) {
     if look != BellLook::Quiet {
         let n = st.unread();
         // Without them in the home panel there is only the switch that brings them back.
-        let act = if st.cfg.home.notifications { Act::Notes } else { Act::Open(What::Settings(Page::Home)) };
+        let act = if st.cfg.home.notifications { Act::HomeTab(Tab::Notes) } else { Act::Open(What::Settings(Page::Home)) };
         f.add(size, |ui, r| {
             let r = r.center(size, size);
             ui.p.icon(g::BELL, r, size * 0.52, if n > 0 { c.text } else { c.dim });

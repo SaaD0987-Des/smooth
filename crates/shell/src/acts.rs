@@ -136,11 +136,11 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
-            Act::Notes => {
+            Act::HomeTab(t) => {
                 // From another page of the open panel it is only a turn of the page.
-                let turns = self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes;
+                let turns = self.panel() == Some(&What::Home) && self.st.tab != t;
                 self.set_field(None);
-                self.st.tab = Tab::Notes;
+                self.st.tab = t;
                 self.dirty |= topic::VIEW;
                 if !turns {
                     self.act(Act::Toggle(What::Home), at);
@@ -172,7 +172,26 @@ impl App {
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),
-            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
+            Act::Focus => {
+                self.st.rest = false;
+                self.timer(self.st.cfg.home.focus_minutes * 60, true);
+            }
+            Act::Break => {
+                self.st.rest = false;
+                self.timer(self.st.break_minutes() * 60, false);
+            }
+            Act::Watch(k) => {
+                self.st.watch.press(k);
+                self.cancel(Tick::Second);
+                self.dirty |= topic::TIMER;
+            }
+            Act::Note => {
+                let path = crate::app::file("note.txt");
+                if !path.exists() {
+                    let _ = std::fs::write(&path, "");
+                }
+                self.act(Act::Url(path.to_string_lossy().into_owned()), at);
+            }
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
                     match t.paused.take() {
@@ -332,6 +351,11 @@ impl App {
             Act::Mixer => {
                 self.st.mixer ^= true;
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
+                self.dirty |= topic::SOUND;
+            }
+            Act::Mic => {
+                self.st.sound.mic = self.st.sound.mic.map(|m| !m);
+                let _ = self.to.audio.send(audio::Cmd::ToggleMic);
                 self.dirty |= topic::SOUND;
             }
             Act::Mute => {

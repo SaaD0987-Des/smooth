@@ -189,6 +189,15 @@ pub enum Claude {
     Code,
 }
 
+/// The buttons of the stopwatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchKey {
+    /// Start, pause, and go on.
+    Flip,
+    Lap,
+    Reset,
+}
+
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
@@ -214,8 +223,8 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
-    /// The notifications in the home panel.
-    Notes,
+    /// A page of the home panel.
+    HomeTab(Tab),
     /// Make Windows dark, or light.
     WindowsTheme(bool),
     /// Go on to the next language of the keyboard.
@@ -225,6 +234,13 @@ pub enum Act {
     Focus,
     TimerPause,
     TimerStop,
+    /// The break between two rounds of focus.
+    Break,
+    Watch(WatchKey),
+    /// Mute the microphone, or not any more.
+    Mic,
+    /// Open the note in the program for such files.
+    Note,
     Tab(Tab),
     Shelf(Shelf),
     /// Copy it and put it where the user was writing.
@@ -317,6 +333,31 @@ pub struct Timer {
 impl Timer {
     pub fn left(&self) -> Duration {
         self.paused.unwrap_or_else(|| self.ends.saturating_duration_since(Instant::now()))
+    }
+}
+
+/// A watch that counts up.
+#[derive(Clone, Debug, Default)]
+pub struct Stopwatch {
+    /// Since when it runs, if it does, and what it had counted before.
+    pub since: Option<Instant>,
+    pub before: Duration,
+    /// When each lap ended, counted from the start.
+    pub laps: Vec<Duration>,
+}
+impl Stopwatch {
+    pub fn gone(&self) -> Duration {
+        self.before + self.since.map_or(Duration::ZERO, |s| s.elapsed())
+    }
+    pub fn press(&mut self, k: WatchKey) {
+        match k {
+            WatchKey::Flip => match self.since.take() {
+                Some(s) => self.before += s.elapsed(),
+                None => self.since = Some(Instant::now()),
+            },
+            WatchKey::Lap => self.laps.push(self.gone()),
+            WatchKey::Reset => *self = Stopwatch::default(),
+        }
     }
 }
 
@@ -469,6 +510,14 @@ pub struct State {
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    pub watch: Stopwatch,
+    /// Rounds of focus since the start, and whether a break is due.
+    pub rounds: u32,
+    pub rest: bool,
+    /// What is in the file of the note.
+    pub note: String,
+    /// What a dollar is worth in other currencies.
+    pub rates: Option<BTreeMap<String, f64>>,
 
     // The interface itself.
     pub tab: Tab,
@@ -560,6 +609,11 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            watch: Default::default(),
+            rounds: 0,
+            rest: false,
+            note: String::new(),
+            rates: None,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -702,6 +756,20 @@ impl State {
         self.cfg.bar.badges
             && (t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits()))
     }
+    /// How long the next break is: after every fourth round a long one.
+    pub fn break_minutes(&self) -> i64 {
+        if self.rounds > 0 && self.rounds % 4 == 0 {
+            15
+        } else {
+            5
+        }
+    }
+    /// The next event of the coming week that has a time, own ones included.
+    pub fn upcoming(&self) -> Option<(i64, &str)> {
+        let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
+        let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str()));
+        events.chain(own).filter(|e| (self.now - 300..=self.now + 7 * 86_400).contains(&e.0)).min_by_key(|e| e.0)
+    }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
         let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
@@ -752,6 +820,25 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn the_stopwatch_keeps_its_laps() {
+        let mut w = Stopwatch::default();
+        w.press(WatchKey::Flip);
+        assert!(w.since.is_some());
+        w.press(WatchKey::Flip);
+        assert!(w.since.is_none());
+        w.before = Duration::from_secs(90);
+        w.press(WatchKey::Lap);
+        assert_eq!((w.gone(), w.laps.clone()), (Duration::from_secs(90), vec![Duration::from_secs(90)]));
+        w.press(WatchKey::Reset);
+        assert!(w.gone().is_zero() && w.laps.is_empty());
+    }
+    #[test]
+    fn a_long_break_comes_after_four_rounds() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let breaks: Vec<i64> = (0..=4).map(|n| std::mem::replace(&mut st.rounds, n)).map(|_| st.break_minutes()).collect();
+        assert_eq!(breaks, [5, 5, 5, 5, 15]);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod daily;
 pub mod faces;
 pub mod gallery;
 pub mod home;
@@ -97,11 +98,19 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Theme | I::Keyboard) => VIEW,
         What::Island(I::Notifications) => NOTES,
         What::Island(I::Language) => KEYS,
+        What::Island(I::Player) => MEDIA | ICONS,
+        What::Island(I::Volume | I::Microphone) => SOUND,
+        What::Island(I::Timer | I::Focus | I::Stopwatch) => TIMER,
+        What::Island(I::Todo | I::Note) => LISTS,
+        What::Island(I::Agenda | I::DayLine) => AGENDA | CLOCK | WEATHER,
+        What::Island(I::Whatsapp) => NOTES | ICONS | APPS,
+        What::Island(I::Currency) => VIEW,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+        What::Widget(I::Stopwatch) => TIMER | VIEW,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,

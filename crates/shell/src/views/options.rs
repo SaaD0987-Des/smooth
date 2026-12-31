@@ -20,6 +20,8 @@ pub fn name(i: Island, p: Part) -> &'static str {
     match (p, i) {
         (Part::Look, Island::Apps) => tr("App names"),
         (Part::Look, Island::Status) => tr("Clock"),
+        (Part::Look, Island::Currency) => tr("From"),
+        (Part::Show, Island::Currency) => tr("To"),
         (Part::Look, _) => tr("Look"),
         (Part::Size, Island::Apps) => tr("App icon size"),
         (Part::Size, _) => tr("Size"),
@@ -134,6 +136,26 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
         (Part::Look, Island::Language) => {
             let all = [(tr("Short"), LanguageLook::Short), (tr("Whole"), LanguageLook::Whole)];
             radio(w.language, &all, |c, v| c.widgets.language = v)
+        }
+        (Part::Look, Island::Player) => {
+            let all = [(tr("Everything"), PlayerLook::Full), (tr("Compact"), PlayerLook::Compact), (tr("Round button"), PlayerLook::Round), (tr("Line"), PlayerLook::Line)];
+            radio(w.player, &all, |c, v| c.widgets.player = v)
+        }
+        (Part::Look, Island::Volume) => {
+            let all = [(tr("Only the slider"), VolumeLook::Slider), (tr("With the device"), VolumeLook::Device)];
+            radio(w.volume, &all, |c, v| c.widgets.volume = v)
+        }
+        (Part::Look, Island::Agenda) => {
+            let all = [(tr("How soon"), AgendaLook::Soon), (tr("What time"), AgendaLook::Time)];
+            radio(w.agenda, &all, |c, v| c.widgets.agenda = v)
+        }
+        (Part::Look, Island::Currency) => {
+            let all: Vec<_> = Money::ALL.iter().map(|m| (m.code(), *m)).collect();
+            radio(w.money_from, &all, |c, v| c.widgets.money_from = v)
+        }
+        (Part::Show, Island::Currency) => {
+            let all: Vec<_> = Money::ALL.iter().map(|m| (m.code(), *m)).collect();
+            radio(w.money_to, &all, |c, v| c.widgets.money_to = v)
         }
         (Part::Look, Island::Ai) => {
             let all = [(tr("Only rings"), Detail::Rings), (tr("Numbers"), Detail::Numbers), (tr("Names too"), Detail::Names)];

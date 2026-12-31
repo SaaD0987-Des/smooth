@@ -106,6 +106,17 @@ pub fn weather(json: &str) -> Option<Weather> {
     })
 }
 
+/// What one US dollar is worth in other currencies, by their codes.
+pub fn rates(json: &str) -> Option<std::collections::BTreeMap<String, f64>> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let out: std::collections::BTreeMap<_, _> = v["rates"].as_object()?.iter().filter_map(|(k, x)| Some((k.clone(), x.as_f64().filter(|x| *x > 0.0)?))).collect();
+    (v["result"] == "success" && !out.is_empty()).then_some(out)
+}
+/// What one unit of a currency is worth in another.
+pub fn exchange(rates: &std::collections::BTreeMap<String, f64>, from: &str, to: &str) -> Option<f64> {
+    Some(rates.get(to)? / rates.get(from)?)
+}
+
 /// The public contributions calendar of a GitHub profile: `(date, level 0-4, count)`, oldest first.
 pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
     let attr = |tag: &str, k: &str| -> Option<String> {
@@ -174,6 +185,12 @@ mod tests {
         assert_eq!(weather(json).unwrap().sun, Some((7 * 60 + 41, 15 * 60 + 32)));
         assert_eq!(weather(&json.replace("sunset", "other")).unwrap().sun, None);
         assert_eq!(weather(&json.replace("T15:32", "T00:00")).unwrap().sun, None);
+    }
+    #[test]
+    fn reads_rates() {
+        let r = rates(r#"{"result":"success","rates":{"USD":1,"EUR":0.5,"PKR":280,"BAD":0}}"#).unwrap();
+        assert_eq!((exchange(&r, "USD", "PKR"), exchange(&r, "EUR", "PKR"), exchange(&r, "USD", "BAD")), (Some(280.0), Some(560.0), None));
+        assert!(rates(r#"{"result":"error","rates":{"USD":1}}"#).is_none() && rates("x").is_none());
     }
     #[test]
     fn reads_contributions() {

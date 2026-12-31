@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, PlayerLook, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -69,6 +69,8 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    /// What money is worth.
+    Rates,
     Limits,
     Agents,
     /// Is there a new version?
@@ -239,6 +241,8 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// When the file of the note was last written.
+    note_at: Option<std::time::SystemTime>,
     quit: bool,
 }
 
@@ -337,6 +341,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            note_at: None,
             quit: false,
         };
         a.tidy();
@@ -358,7 +363,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -525,7 +530,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing || self.st.cfg.counts_seconds(bar, gallery) {
+        } else if home && playing || self.st.cfg.counts_seconds(bar, gallery) || bar && playing && self.song_moves() || self.st.watch.since.is_some() && self.watched(bar) {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -569,7 +574,8 @@ impl App {
                     self.st.now = util::local_now();
                     self.dirty |= topic::CLOCK;
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                let song = self.song_moves() || self.panel() == Some(&What::Home);
+                self.dirty |= topic::TIMER | if song { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -618,6 +624,7 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                self.read_note();
                 self.typing();
                 self.look_around();
                 self.after(Tick::Look, 2000);
@@ -682,6 +689,12 @@ impl App {
                 if !self.st.cfg.feeds.github.is_empty() {
                     jobs::github(&self.link, &self.st.cfg.feeds.github);
                     self.after(Tick::Github, 60 * 60_000);
+                }
+            }
+            Tick::Rates => {
+                if self.st.cfg.bar.shown(Island::Currency) {
+                    jobs::rates(&self.link);
+                    self.after(Tick::Rates, 6 * 60 * 60_000);
                 }
             }
             Tick::Limits => {
@@ -1125,6 +1138,14 @@ impl App {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
             }
+            Msg::Rates(r) => match r {
+                Some(r) => {
+                    st.rates = Some(r);
+                    self.dirty |= topic::VIEW;
+                }
+                // Asked too often, it wants to be left alone for a while.
+                None => self.later(Tick::Rates, 30 * 60_000),
+            },
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
@@ -1631,6 +1652,33 @@ impl App {
     /// Whether a widget on the bar shows the hungriest apps.
     fn top_on_bar(&self) -> bool {
         self.st.cfg.bar.shown(Island::TopCpu) || self.st.cfg.bar.shown(Island::TopMemory)
+    }
+    /// Whether the bar shows how far the song is.
+    fn song_moves(&self) -> bool {
+        self.st.cfg.bar.shown(Island::Player) && matches!(self.st.cfg.widgets.player, PlayerLook::Round | PlayerLook::Line)
+    }
+    /// Whether the stopwatch can be seen, on the bar or in its panel.
+    fn watched(&self, bar: bool) -> bool {
+        bar && self.st.cfg.bar.shown(Island::Stopwatch) || self.panel() == Some(&What::Widget(Island::Stopwatch))
+    }
+    /// Read the note again if somebody has changed it.
+    fn read_note(&mut self) {
+        if !self.st.cfg.bar.shown(Island::Note) {
+            return;
+        }
+        let path = file("note.txt");
+        let at = path.metadata().and_then(|m| m.modified()).ok();
+        if at == self.note_at {
+            return;
+        }
+        match std::fs::read(&path) {
+            Ok(b) => self.st.note = String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string(),
+            // Another program is just writing it.
+            Err(_) if at.is_some() => return,
+            Err(_) => self.st.note.clear(),
+        }
+        self.note_at = at;
+        self.dirty |= topic::LISTS;
     }
     /// See which language the keyboard has now.
     fn typing(&mut self) {
@@ -2182,6 +2230,10 @@ impl App {
         unsafe {
             let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
         }
+        if t.focus {
+            self.st.rounds += 1;
+            self.st.rest = true;
+        }
         let len = smooth_core::i18n::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;
@@ -2263,6 +2315,9 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+        }
+        if now.bar.shown(Island::Currency) && !was.bar.shown(Island::Currency) {
+            self.later(Tick::Rates, 0);
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

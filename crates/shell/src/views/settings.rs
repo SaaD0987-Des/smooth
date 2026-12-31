@@ -253,6 +253,18 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Notifications => tr("Notifications"),
         Island::Language => tr("Keyboard language"),
         Island::Keyboard => tr("On-screen keyboard"),
+        Island::Player => tr("Now playing"),
+        Island::Volume => tr("Volume"),
+        Island::Microphone => tr("Microphone"),
+        Island::Timer => tr("Timer"),
+        Island::Focus => tr("Focus rounds"),
+        Island::Stopwatch => tr("Stopwatch"),
+        Island::Todo => tr("To do"),
+        Island::Note => tr("Note"),
+        Island::Agenda => tr("Next event"),
+        Island::DayLine => tr("Day on a line"),
+        Island::Whatsapp => "WhatsApp",
+        Island::Currency => tr("Currency"),
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
@@ -284,6 +296,18 @@ fn island_sub(i: Island) -> &'static str {
         Island::Notifications => tr("Unread ones and Do not disturb"),
         Island::Language => tr("A click goes on to the next keyboard layout"),
         Island::Keyboard => tr("Opens the keyboard of Windows"),
+        Island::Player => tr("The song, with its buttons"),
+        Island::Volume => tr("The volume, and what it plays through"),
+        Island::Microphone => tr("Mutes the microphone and the sound for every app"),
+        Island::Timer => tr("Starts a timer with one click"),
+        Island::Focus => tr("Rounds of focus with breaks in between"),
+        Island::Stopwatch => tr("Counts up and keeps every lap"),
+        Island::Todo => tr("The next thing to do"),
+        Island::Note => tr("The first line of a note; a click opens it"),
+        Island::Agenda => tr("What comes next in your calendar"),
+        Island::DayLine => tr("Your events and the daylight, from midnight to midnight"),
+        Island::Whatsapp => tr("Unread messages, from the notifications of Windows"),
+        Island::Currency => tr("What one currency is worth in another"),
         Island::Tray => tr("Only while pinned tray icons are running"),
         Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
     }
@@ -673,6 +697,8 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            l.section(tr("Currency"));
+            l.button("ExchangeRate-API", tr("Rates for the currency widget, once a day"), tr("Open"), Act::Url("https://www.exchangerate-api.com".into()));
         }
         Page::Privacy => {
             l.section(tr("What stays here"));
@@ -681,6 +707,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("The currency widget asks ExchangeRate-API for rates while it is on the bar."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

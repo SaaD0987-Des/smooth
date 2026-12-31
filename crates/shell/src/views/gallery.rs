@@ -39,7 +39,9 @@ fn shelf_name(s: Shelf) -> &'static str {
 fn shelf_of(i: Island) -> Shelf {
     match i {
         Island::Status | Island::ScreenTime | Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => Shelf::Time,
+        Island::Timer | Island::Focus | Island::Stopwatch | Island::Agenda | Island::DayLine => Shelf::Time,
         Island::Apps | Island::Pill | Island::Wallpaper | Island::ShowDesktop => Shelf::Apps,
+        Island::Player | Island::Todo | Island::Note | Island::Whatsapp | Island::Currency => Shelf::Apps,
         Island::Ai | Island::Github => Shelf::Accounts,
         _ => Shelf::System,
     }
@@ -72,6 +74,21 @@ fn sample(st: &State) -> State {
     s.accounts = vec![plan("claude", "Claude", 42.0), plan("codex", "Codex", 68.0)];
     s.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
     s.screens = vec![smooth_platform::power::Screen { monitor: st.monitor, level: 0.7 }];
+    s.track = Some(smooth_platform::media::Track {
+        app: String::new(),
+        title: "Northern Lights".into(),
+        artist: "The Quiet Hours".into(),
+        cover: None,
+        playing: false,
+        position: 80.0,
+        duration: 200.0,
+        at: std::time::Instant::now(),
+        can_next: true,
+        can_prev: true,
+        can_seek: false,
+        sources: 1,
+    });
+    s.rates = Some(smooth_core::config::Money::ALL.iter().map(|m| (m.code().to_string(), 1.0 + *m as i32 as f64 * 0.25)).collect());
     s.weather = Some(Weather {
         temp: 18.0,
         feels: 17.0,
@@ -302,6 +319,8 @@ mod tests {
         assert!(bar::connected(&made, Island::Weather));
         assert!(!bar::connected(&st, Island::Battery) && bar::connected(&made, Island::Battery));
         assert!(!bar::connected(&st, Island::Brightness) && bar::connected(&made, Island::Brightness));
+        assert!(!bar::connected(&st, Island::Player) && bar::connected(&made, Island::Player));
+        assert!(!bar::connected(&st, Island::Currency) && bar::connected(&made, Island::Currency));
         st.cfg.feeds.github = "ada".into();
         assert!(bar::connected(&st, Island::Github));
     }

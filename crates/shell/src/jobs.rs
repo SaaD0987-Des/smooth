@@ -56,6 +56,8 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    /// What a dollar is worth in other currencies, if somebody said.
+    Rates(Option<std::collections::BTreeMap<String, f64>>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -377,6 +379,12 @@ pub fn github(link: &Link, user: &str) {
             link.send(Msg::Github(feeds::contributions(&t)));
         }
     });
+}
+
+/// What money is worth, from ExchangeRate-API. It has new numbers once a day.
+pub fn rates(link: &Link) {
+    let link = link.clone();
+    thread("rates", move || link.send(Msg::Rates(os::web::get("https://open.er-api.com/v6/latest/USD").ok().and_then(|j| feeds::rates(&j)))));
 }
 
 /// Where the status line command leaves what Claude Code told it.

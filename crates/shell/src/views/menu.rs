@@ -110,8 +110,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let page = match island {
                 Island::Ai => Page::Ai,
                 Island::Pill => Page::Home,
-                Island::Notifications => Page::Alerts,
-                Island::Github | Island::Status | Island::Weather => Page::Feeds,
+                Island::Notifications | Island::Whatsapp => Page::Alerts,
+                Island::Github | Island::Status | Island::Weather | Island::Agenda => Page::Feeds,
                 _ => Page::Widgets,
             };
             let mut v = vec![];
