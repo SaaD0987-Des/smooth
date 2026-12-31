@@ -1,5 +1,5 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
-use crate::state::{Hub, Trouble};
+use crate::state::{Hub, Tie, Trouble};
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -7,6 +7,7 @@ use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
+use smooth_core::services::{self, Reading, Service};
 use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
@@ -63,6 +64,8 @@ pub enum Msg {
     Coin(smooth_core::config::Coin, Option<feeds::CoinDay>),
     Leet(Option<feeds::Leet>),
     Hub(Hub),
+    /// How it is with a service; nothing where there is no key.
+    Tie(Service, Option<Tie>),
     /// How many things are in the recycle bin, and how large they are.
     Bin(Option<(u64, u64)>),
     Limits(Vec<Plan>, Found),
@@ -161,7 +164,7 @@ pub fn clips(link: &Link) -> Sender<()> {
             let plain = |kind| Some(Copied { kind, picture: None, small: None });
             let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
                 // The stash is a file that anybody can read.
-                os::clipboard::Clip::Text(t) if feeds::is_github_key(&t) => None,
+                os::clipboard::Clip::Text(t) if feeds::is_github_key(&t) || services::is_key(&t) => None,
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
@@ -456,6 +459,55 @@ fn inbox(key: &str) -> Result<feeds::Inbox, Trouble> {
     let notes = os::web::get_as(key, "https://api.github.com/notifications?per_page=50").map_err(why)?;
     feeds::inbox(&account, &notes).ok_or(Trouble::Silence)
 }
+/// Which attempt at each service is the last one.
+static TIES: Mutex<std::collections::BTreeMap<Service, u64>> = Mutex::new(std::collections::BTreeMap::new());
+fn next_try(s: Service) -> u64 {
+    let mut all = TIES.lock().unwrap();
+    let n = all.entry(s).or_default();
+    *n += 1;
+    *n
+}
+/// See how it is with a service. A new key is tried first, and kept only if it works. Without `look` it is only
+/// seen whether there is a key.
+pub fn tie(link: &Link, s: Service, new: Option<String>, site: String, look: bool) {
+    let link = link.clone();
+    let turn = next_try(s);
+    thread("service", move || {
+        let fresh = new.is_some();
+        let key = new.or_else(|| os::vault::read(s.id()));
+        let found = key.as_deref().filter(|_| fresh || look).map(|k| numbers(s, k, &site));
+        // Disconnected, or tried again, in the meantime.
+        if TIES.lock().unwrap().get(&s) != Some(&turn) {
+            return;
+        }
+        let now = match (found, key) {
+            (_, None) => None,
+            (None, _) => Some(Tie::Kept),
+            (Some(Ok(_)), Some(k)) if fresh && os::vault::keep(s.id(), &k).is_err() => Some(Tie::Failed(Trouble::Vault, false)),
+            (Some(Ok(r)), _) => Some(Tie::On(r)),
+            (Some(Err(t)), _) => Some(Tie::Failed(t, !fresh)),
+        };
+        link.send(Msg::Tie(s, now));
+    });
+}
+/// Forget the key of a service. `true` when there is none any more.
+pub fn untie(s: Service) -> bool {
+    next_try(s);
+    os::vault::forget(s.id())
+}
+fn numbers(s: Service, key: &str, site: &str) -> Result<Reading, Trouble> {
+    let answer = s.read(key, site, os::util::now(), |q| os::web::with_head(&q.head, &q.url, q.body.as_deref()));
+    match answer {
+        Ok(r) => r.ok_or(Trouble::Missing),
+        Err(e) => Err(match os::web::refused(&e) {
+            Some(400 | 401) => Trouble::Key,
+            Some(402 | 403) => Trouble::Scope,
+            Some(404) => Trouble::Missing,
+            _ => Trouble::Silence,
+        }),
+    }
+}
+
 pub fn bin(link: &Link) {
     let link = link.clone();
     thread("bin", move || link.send(Msg::Bin(os::util::bin())));

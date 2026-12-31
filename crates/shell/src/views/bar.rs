@@ -138,6 +138,7 @@ pub fn connected(st: &State, i: Island) -> bool {
         Island::Leetcode => st.leet.is_some(),
         Island::Claude | Island::Chatgpt => accounts::plan_of(st, i).is_some(),
         Island::Inbox => matches!(st.hub, Hub::On(_)),
+        i if smooth_core::services::Service::of(i).is_some() => accounts::reading(st, i).is_some(),
         _ => true,
     }
 }
@@ -229,6 +230,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Claude => Some(("Claude".into(), accounts::target(st, i))),
         Island::Chatgpt => Some(("ChatGPT".into(), accounts::target(st, i))),
         Island::Inbox => Some((tr("GitHub inbox").into(), accounts::target(st, i))),
+        i if smooth_core::services::Service::of(i).is_some() => Some((super::settings::island_name(i).into(), accounts::target(st, i))),
         // The others are made of buttons.
         _ => None,
     }

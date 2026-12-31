@@ -8,6 +8,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{CoinDay, Inbox, Leet, Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
+use smooth_core::services::{Reading, Service};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -151,13 +152,17 @@ pub enum Field {
     Clips,
     /// The search in the gallery of widgets.
     Widgets,
+    /// The key to a service, until it is tried.
+    Key(Service),
+    /// The channel or the site its numbers are about.
+    Site(Service),
     /// The key to a GitHub account, until it is tried.
     Token,
 }
 impl Field {
     /// Never shown, read out or copied.
     pub fn secret(self) -> bool {
-        matches!(self, Field::WifiPassword | Field::Token)
+        matches!(self, Field::WifiPassword | Field::Token | Field::Key(_))
     }
 }
 
@@ -169,8 +174,21 @@ pub enum Trouble {
     /// The key does not open the notifications.
     Scope,
     Silence,
+    /// There are no numbers in the answer, or nobody by that name.
+    Missing,
     /// Windows did not keep the key.
     Vault,
+}
+/// The connection to a service with a key, which is only in the Credential Manager.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tie {
+    /// There is a key, but its widget is not on the bar, so nobody has asked.
+    Kept,
+    /// A new key is being tried.
+    Checking,
+    On(Reading),
+    /// What is wrong, and whether there is a key all the same.
+    Failed(Trouble, bool),
 }
 /// The connection to a GitHub account. The key itself is only in the Credential Manager.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -271,6 +289,12 @@ pub enum Act {
     Watch(WatchKey),
     /// Mute the microphone, or not any more.
     Mic,
+    /// Open or close the form for the key of a service.
+    Tie(Service),
+    /// Forget its key.
+    Untie(Service),
+    /// Open a page and stay here.
+    Visit(String),
     /// Forget the key to GitHub.
     HubOff,
     /// Empty the recycle bin, once Windows has asked.
@@ -557,6 +581,9 @@ pub struct State {
     pub coin: Option<(smooth_core::config::Coin, CoinDay)>,
     pub leet: Option<Leet>,
     pub hub: Hub,
+    pub ties: BTreeMap<Service, Tie>,
+    /// The service whose form for a key is open. Until it is closed nothing that is copied is kept.
+    pub tying: Option<Service>,
     /// How many things are in the recycle bin, and how large they are.
     pub bin: Option<(u64, u64)>,
 
@@ -658,6 +685,8 @@ impl State {
             coin: None,
             leet: None,
             hub: Hub::Off,
+            ties: Default::default(),
+            tying: None,
             bin: None,
             tab: Tab::Stash,
             day: Date::of(now),

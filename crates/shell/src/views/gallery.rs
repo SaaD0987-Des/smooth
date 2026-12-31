@@ -44,6 +44,7 @@ fn shelf_of(i: Island) -> Shelf {
         Island::Player | Island::Todo | Island::Note | Island::Whatsapp | Island::Currency => Shelf::Apps,
         Island::Recent | Island::Bin | Island::Search | Island::Capture | Island::Coin => Shelf::Apps,
         Island::Ai | Island::Github | Island::Leetcode | Island::Claude | Island::Chatgpt | Island::Inbox => Shelf::Accounts,
+        i if smooth_core::services::Service::of(i).is_some() => Shelf::Accounts,
         _ => Shelf::System,
     }
 }
@@ -94,6 +95,7 @@ fn sample(st: &State) -> State {
     s.coin = Some((s.cfg.widgets.coin, smooth_core::feeds::CoinDay { price: 1234.5, change: 0.021, line }));
     s.leet = Some(smooth_core::feeds::Leet { solved: 148, easy: 80, medium: 60, hard: 8, streak: 12 });
     s.hub = Hub::On(smooth_core::feeds::Inbox { login: "ada".into(), unread: 4, pulls: 2, stars: 128 });
+    s.ties = smooth_core::services::Service::ALL.map(|x| (x, Tie::On(x.sample()))).into();
     s.weather = Some(Weather {
         temp: 18.0,
         feels: 17.0,
@@ -328,7 +330,7 @@ mod tests {
         assert!(!bar::connected(&st, Island::Currency) && bar::connected(&made, Island::Currency));
         assert!(!bar::connected(&st, Island::Coin) && bar::connected(&made, Island::Coin));
         assert!(!bar::connected(&st, Island::Leetcode) && bar::connected(&made, Island::Leetcode));
-        for i in [Island::Claude, Island::Chatgpt, Island::Inbox] {
+        for i in [Island::Claude, Island::Chatgpt, Island::Inbox].into_iter().chain(smooth_core::services::Service::ALL.map(|s| s.island())) {
             assert!(!bar::connected(&st, i) && bar::connected(&made, i), "{i:?}");
         }
         st.cfg.feeds.github = "ada".into();

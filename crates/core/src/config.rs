@@ -319,6 +319,17 @@ pub enum Island {
     Claude,
     Chatgpt,
     Inbox,
+    Deepseek,
+    Stripe,
+    Polar,
+    Lemon,
+    Gumroad,
+    Youtube,
+    Plausible,
+    Datafast,
+    Dub,
+    Linear,
+    Resend,
     Tray,
     ShowDesktop,
 }
@@ -371,6 +382,17 @@ impl Island {
         Island::Claude,
         Island::Chatgpt,
         Island::Inbox,
+        Island::Deepseek,
+        Island::Stripe,
+        Island::Polar,
+        Island::Lemon,
+        Island::Gumroad,
+        Island::Youtube,
+        Island::Plausible,
+        Island::Datafast,
+        Island::Dub,
+        Island::Linear,
+        Island::Resend,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -547,7 +569,7 @@ impl Bar {
     pub const ICON_SPACING_DEFAULT: f32 = 8.0;
 
     /// The order a new bar starts with, and the one a reset of the order goes back to.
-    pub const DEFAULT_ORDER: [Island; 48] = [
+    pub const DEFAULT_ORDER: [Island; 59] = [
         Island::Apps,
         Island::Pill,
         Island::Disk,
@@ -594,6 +616,17 @@ impl Bar {
         Island::Claude,
         Island::Chatgpt,
         Island::Inbox,
+        Island::Deepseek,
+        Island::Stripe,
+        Island::Polar,
+        Island::Lemon,
+        Island::Gumroad,
+        Island::Youtube,
+        Island::Plausible,
+        Island::Datafast,
+        Island::Dub,
+        Island::Linear,
+        Island::Resend,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -720,6 +753,8 @@ pub struct Widgets {
     pub claude: PlanLook,
     pub chatgpt: PlanLook,
     pub inbox: ThemeLook,
+    /// Those of services with a key that show only their number.
+    pub bare: Vec<Island>,
 }
 
 impl Default for Widgets {
@@ -765,6 +800,7 @@ impl Default for Widgets {
             claude: PlanLook::Full,
             chatgpt: PlanLook::Full,
             inbox: ThemeLook::Full,
+            bare: vec![],
         }
     }
 }
@@ -796,6 +832,12 @@ impl Widgets {
         self.direct.retain(|x| *x != i);
         if on {
             self.direct.push(i);
+        }
+    }
+    pub fn set_bare(&mut self, i: Island, on: bool) {
+        self.bare.retain(|x| *x != i);
+        if on {
+            self.bare.push(i);
         }
     }
     /// Add a switch or take it away; the last one stays.
@@ -882,6 +924,10 @@ pub struct Games {
 pub struct Feeds {
     pub github: String,
     pub leetcode: String,
+    /// The channel, as `@name`.
+    pub youtube: String,
+    /// The site, as `example.com`.
+    pub plausible: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
 }
@@ -1007,7 +1053,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), leetcode: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), leetcode: String::new(), youtube: String::new(), plausible: String::new(), calendars: vec![], clipboard: true }
     }
 }
 
@@ -1139,7 +1185,7 @@ impl Config {
         // A file that asks for both kinds of glass gets the clear one.
         self.look.smoked_glass &= !self.look.liquid_glass;
         let w = &mut self.widgets;
-        for list in [&mut w.small, &mut w.large, &mut w.direct] {
+        for list in [&mut w.small, &mut w.large, &mut w.direct, &mut w.bare] {
             list.sort_unstable();
             list.dedup();
         }
@@ -1529,6 +1575,14 @@ mod tests {
         assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
         assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
         assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn service_widgets_come_switched_off() {
+        let mut c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"show-desktop\"]\ndisabled = []\n[feeds]\nyoutube = \"@ada\"\n");
+        assert!(crate::services::Service::ALL.iter().all(|s| c.bar.order.contains(&s.island()) && !c.bar.shown(s.island())));
+        c.widgets.set_bare(Island::Stripe, true);
+        assert_eq!((c.feeds.youtube.as_str(), c.widgets.bare.as_slice()), ("@ada", &[Island::Stripe][..]));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

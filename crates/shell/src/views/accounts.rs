@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Island, PlanLook, ThemeLook};
 use smooth_core::i18n::{span, tr};
+use smooth_core::services::{Amount, Reading, Service};
 use smooth_core::usage::{Plan, Window};
 
 pub const ALL: [Island; 3] = [Island::Claude, Island::Chatgpt, Island::Inbox];
@@ -15,7 +16,7 @@ pub(super) fn paint(f: &mut Flow, st: &State, i: Island) {
         Island::Claude => plan(f, st, i, "Claude", st.cfg.widgets.claude),
         Island::Chatgpt => plan(f, st, i, "ChatGPT", st.cfg.widgets.chatgpt),
         Island::Inbox => inbox(f, st),
-        _ => {}
+        _ => service(f, st, i),
     }
 }
 
@@ -56,7 +57,14 @@ pub(super) fn detail(st: &State, i: Island) -> String {
             }
             _ => String::new(),
         },
-        _ => String::new(),
+        _ => reading(st, i).map_or(String::new(), |r| {
+            let s = format!("{}: {}", super::settings::island_sub(i), total(r));
+            match (i, r.extra) {
+                (Island::Linear, Some(n)) => format!("{s} · {}", tr("In progress: {}").replace("{}", &grouped(n))),
+                (Island::Resend, Some(n)) => format!("{s} · {}", tr("Arrived: {}").replace("{}", &grouped(n))),
+                _ => s,
+            }
+        }),
     }
 }
 
@@ -65,7 +73,80 @@ pub(super) fn target(st: &State, i: Island) -> Act {
     match i {
         Island::Inbox if matches!(st.hub, Hub::On(_)) => Act::Url("https://github.com/notifications".into()),
         Island::Claude | Island::Chatgpt if plan_of(st, i).is_some() => Act::Toggle(What::Widget(Island::Ai)),
-        _ => Act::Open(What::Settings(Page::Feeds)),
+        _ => match Service::of(i).filter(|_| reading(st, i).is_some()) {
+            Some(s) => Act::Url(s.home().into()),
+            None => Act::Open(What::Settings(Page::Feeds)),
+        },
+    }
+}
+
+/// What the service behind a widget has said last, if it is connected.
+pub(super) fn reading(st: &State, i: Island) -> Option<&Reading> {
+    match st.ties.get(&Service::of(i)?)? {
+        Tie::On(r) => Some(r),
+        _ => None,
+    }
+}
+/// `12,400`.
+fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mark = if smooth_core::i18n::decimal_comma() { '.' } else { ',' };
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(mark);
+        }
+        out.push(c);
+    }
+    out
+}
+/// Without the small change where it is a lot.
+fn money(v: f64, code: &str) -> String {
+    let (sign, v) = (if v < 0.0 { "−" } else { "" }, v.abs());
+    let n = if v >= 1000.0 { grouped(v.round() as u64) } else { format!("{v:.2}") };
+    let n = if v < 1000.0 && smooth_core::i18n::decimal_comma() { n.replace('.', ",") } else { n };
+    match code {
+        "USD" => format!("{sign}${n}"),
+        "EUR" => format!("{sign}€{n}"),
+        "GBP" => format!("{sign}£{n}"),
+        "" => n,
+        _ => format!("{sign}{code} {n}"),
+    }
+}
+/// The number itself, with a plus where there is more than was counted.
+fn total(r: &Reading) -> String {
+    let s = match &r.amount {
+        Amount::Money(v, code) => money(*v, code),
+        Amount::Count(n) => grouped(*n),
+    };
+    if r.more {
+        s + "+"
+    } else {
+        s
+    }
+}
+fn service(f: &mut Flow, st: &State, i: Island) {
+    let Some(s) = Service::of(i) else { return };
+    let Some(r) = reading(st, i) else { return nothing(f, g::KEY, s.name()) };
+    let c = f.c;
+    f.text(s.name(), 12.5, 400, c.dim);
+    f.gap(8.0);
+    f.text(&total(r), 13.0, 600, c.text);
+    if st.cfg.widgets.bare.contains(&i) {
+        return;
+    }
+    if let Some(n) = r.extra {
+        f.gap(9.0);
+        f.icon(if s == Service::Linear { g::PLAY } else { g::CHECK }, 12.0, c.accent);
+        f.gap(3.0);
+        f.text(&grouped(n), 13.0, 600, c.text);
+    }
+    if r.line.len() > 1 {
+        let most = r.line.iter().copied().fold(0.0, f32::max).max(f32::MIN_POSITIVE);
+        let line: Vec<f32> = r.line.iter().map(|v| (v / most).clamp(0.0, 1.0)).collect();
+        let size = super::faces::fit(f, 20.0);
+        f.gap(9.0);
+        f.add(56.0 * f.k, |ui, r| ui.p.chart(r.center(r.w, size), &line, 1.6, c.accent, true));
     }
 }
 
@@ -156,6 +237,28 @@ mod tests {
             }
         }
         assert_eq!(detail(&connected(), Island::Inbox), "Unread on GitHub: 50+ · Open pull requests: 2 · Stars: 8");
+    }
+    #[test]
+    fn service_widgets_have_something_to_show() {
+        let sh = Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut st = state();
+        for s in Service::ALL {
+            let i = s.island();
+            assert!(bar::size(&st, &sh, ctx, i).0 > 30.0, "{i:?}");
+            assert!(matches!(target(&st, i), Act::Open(What::Settings(Page::Feeds))), "{i:?}");
+            st.ties.insert(s, Tie::On(s.sample()));
+            let full = bar::size(&st, &sh, ctx, i).0;
+            assert!(!detail(&st, i).is_empty() && matches!(target(&st, i), Act::Url(_)), "{i:?}");
+            st.cfg.widgets.set_bare(i, true);
+            assert!(bar::size(&st, &sh, ctx, i).0 <= full, "{i:?}");
+        }
+    }
+    #[test]
+    fn numbers_are_easy_to_read() {
+        assert_eq!((grouped(999), grouped(12_400), grouped(1_000_000)), ("999".into(), "12,400".into(), "1,000,000".into()));
+        assert_eq!((money(4280.4, "USD"), money(-3.5, "EUR"), money(12.0, "PKR"), money(0.0, "")), ("$4,280".into(), "−€3.50".into(), "PKR 12.00".into(), "0.00".into()));
+        assert_eq!(total(&Reading { amount: Amount::Count(500), more: true, extra: None, line: vec![] }), "500+");
     }
     #[test]
     fn a_click_leads_to_the_settings_until_it_is_connected() {

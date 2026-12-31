@@ -8,6 +8,7 @@ use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
+use smooth_core::services::Service;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -274,11 +275,22 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Claude => "Claude",
         Island::Chatgpt => "ChatGPT",
         Island::Inbox => tr("GitHub inbox"),
+        Island::Deepseek => Service::Deepseek.name(),
+        Island::Stripe => Service::Stripe.name(),
+        Island::Polar => Service::Polar.name(),
+        Island::Lemon => Service::Lemon.name(),
+        Island::Gumroad => Service::Gumroad.name(),
+        Island::Youtube => Service::Youtube.name(),
+        Island::Plausible => Service::Plausible.name(),
+        Island::Datafast => Service::Datafast.name(),
+        Island::Dub => Service::Dub.name(),
+        Island::Linear => Service::Linear.name(),
+        Island::Resend => Service::Resend.name(),
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
 
-fn island_sub(i: Island) -> &'static str {
+pub(super) fn island_sub(i: Island) -> &'static str {
     match i {
         Island::Apps => tr("Start, pinned apps and open windows"),
         Island::Pill => tr("Greeting, music and notifications"),
@@ -326,6 +338,14 @@ fn island_sub(i: Island) -> &'static str {
         Island::Claude => tr("The limits of your Claude plan"),
         Island::Chatgpt => tr("Codex limits of your ChatGPT plan"),
         Island::Inbox => tr("Unread notifications, open pull requests and stars"),
+        Island::Deepseek => tr("What is left on your DeepSeek account"),
+        Island::Stripe | Island::Polar | Island::Gumroad => tr("Net revenue over the last 30 days"),
+        Island::Lemon => tr("Revenue over the last 30 days"),
+        Island::Youtube => tr("Subscribers of your channel"),
+        Island::Plausible | Island::Datafast => tr("Visitors over the last 7 days"),
+        Island::Dub => tr("Clicks on your links over the last 7 days"),
+        Island::Linear => tr("Open issues assigned to you"),
+        Island::Resend => tr("Emails sent over the last 7 days, and how many arrived"),
         Island::Tray => tr("Only while pinned tray icons are running"),
         Island::ShowDesktop => tr("A strip at the edge that shows the desktop"),
     }
@@ -406,7 +426,7 @@ fn account_rows(l: &mut List) {
     let why = |t: Trouble| match t {
         Trouble::Key => tr("GitHub does not know this token"),
         Trouble::Scope => tr("This token may not read notifications"),
-        Trouble::Silence => tr("GitHub does not answer"),
+        Trouble::Silence | Trouble::Missing => tr("GitHub does not answer"),
         Trouble::Vault => tr("Windows did not keep the token"),
     };
     let sub = match &st.hub {
@@ -423,6 +443,68 @@ fn account_rows(l: &mut List) {
     l.button(tr("Connect GitHub"), tr("The token goes only into the Credential Manager of Windows"), connect, Act::Submit(Field::Token));
     let page = "https://github.com/settings/tokens/new?scopes=notifications&description=Smooth";
     l.button(tr("Create a token"), tr("Opens GitHub with the right box ticked"), tr("Open"), Act::Url(page.into()));
+}
+
+/// Which key a service wants.
+fn wanted(s: Service) -> &'static str {
+    match s {
+        Service::Deepseek => tr("Any API key of your account"),
+        Service::Stripe => tr("A restricted key with read access to Balance"),
+        Service::Polar => tr("An organization token with only the metrics:read scope"),
+        Service::Lemon => tr("An API key from the settings of your store"),
+        Service::Gumroad => tr("The access token of an application with the view_sales scope"),
+        Service::Youtube => tr("A Google API key with the YouTube Data API v3 switched on"),
+        Service::Plausible => tr("A Stats API key"),
+        Service::Datafast => tr("A website key, which starts with df_"),
+        Service::Dub => tr("A key that may read analytics, which needs a Pro plan"),
+        Service::Linear => tr("A personal API key that may only read"),
+        Service::Resend => tr("A key with full access, as one for sending cannot read"),
+    }
+}
+
+/// The services with a key. A click opens a small form below the row.
+fn service_rows(l: &mut List) {
+    let st = l.ui.st;
+    l.section(tr("Services with a key"));
+    for s in Service::ALL {
+        let name = s.name();
+        let why = |t: Trouble| match t {
+            Trouble::Key => tr("{} does not know this key").replace("{}", name),
+            Trouble::Scope => tr("This key or plan does not allow it").to_string(),
+            Trouble::Missing => tr("No numbers came back. Check the key and the name").to_string(),
+            Trouble::Silence => tr("{} does not answer").replace("{}", name),
+            Trouble::Vault => tr("Windows did not keep the key").to_string(),
+        };
+        let (sub, kept) = match st.ties.get(&s) {
+            Some(Tie::On(_)) => (super::accounts::detail(st, s.island()), true),
+            Some(Tie::Kept) => (tr("Connected. Its numbers come once the widget is on the bar").to_string(), true),
+            Some(Tie::Failed(t, kept)) => (why(*t), *kept),
+            Some(Tie::Checking) => {
+                l.row(name, &tr("Asking {}…").replace("{}", name), 0.0);
+                continue;
+            }
+            None => (island_sub(s.island()).to_string(), false),
+        };
+        if kept {
+            l.button(name, &sub, tr("Disconnect account"), Act::Untie(s));
+            continue;
+        }
+        let open = st.tying == Some(s);
+        l.button(name, &sub, if open { tr("Close") } else { tr("Connect account") }, Act::Tie(s));
+        if !open {
+            continue;
+        }
+        match s {
+            Service::Youtube => l.field(tr("Your channel"), "", Field::Site(s), "@name"),
+            Service::Plausible => l.field(tr("Your site"), "", Field::Site(s), "example.com"),
+            _ => {}
+        }
+        l.field(tr("Your key"), wanted(s), Field::Key(s), &s.hint());
+        l.button(tr("Get a key"), tr("Opens the page where keys are made"), tr("Open"), Act::Visit(s.page().into()));
+        let title = tr("Connect {} now").replace("{}", name);
+        l.button(&title, tr("The key goes only into the Credential Manager of Windows"), tr("Connect account"), Act::Submit(Field::Key(s)));
+        l.note(tr("While this is open, nothing you copy is kept in the stash."));
+    }
 }
 
 fn rows(l: &mut List, p: Page) {
@@ -734,6 +816,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Feeds => {
             account_rows(l);
+            service_rows(l);
             l.section(tr("Weather"));
             match &cfg.weather.town {
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
@@ -775,6 +858,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("The currency widget asks ExchangeRate-API for rates while it is on the bar."));
             l.note(tr("In the same way the crypto widget asks Binance, and the LeetCode widget asks leetcode.com."));
             l.note(tr("Keys of connected accounts are kept in the Credential Manager of Windows, never in the settings or the stash. The GitHub key is sent only to GitHub."));
+            l.note(tr("Every other key is sent only to its own service: once when you connect it, and then while its widget is on the bar."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

@@ -185,6 +185,29 @@ impl App {
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
             }
+            Act::Tie(s) => {
+                self.set_field(None);
+                self.st.drafts.remove(&Field::Key(s));
+                self.st.tying = if self.st.tying == Some(s) { None } else { Some(s) };
+                if self.st.tying.is_some() {
+                    self.set_field(Some(Field::Key(s)));
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::Untie(s) => {
+                if jobs::untie(s) {
+                    self.st.ties.remove(&s);
+                    self.dirty |= topic::VIEW;
+                } else {
+                    self.say(tr("That did not work"), "");
+                }
+            }
+            Act::Visit(u) => {
+                self.expect();
+                util::thread("open", move || {
+                    util::open(&u);
+                });
+            }
             Act::HubOff => {
                 if jobs::forget_hub() {
                     self.st.hub = Hub::Off;
@@ -703,6 +726,30 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
+            Field::Key(s) => {
+                if text.is_empty() {
+                    return;
+                }
+                if !s.fits(&text) {
+                    let like = s.hint();
+                    let like = if like == "…" { String::new() } else { tr("It looks like {}").replace("{}", &like) };
+                    return self.say(&tr("That is not a key for {}").replace("{}", s.name()), &like);
+                }
+                let site = self.st.draft(Field::Site(s)).to_string();
+                self.set(|c| s.set_site(&mut c.feeds, &site));
+                let site = s.site(&self.st.cfg.feeds).to_string();
+                if s.needs_site() && site.is_empty() {
+                    return self.say(tr("This service also needs a name"), "");
+                }
+                clear(self);
+                self.set_field(None);
+                self.forget_copies(&text);
+                self.st.tying = None;
+                self.st.ties.insert(s, Tie::Checking);
+                jobs::tie(&self.link, s, Some(text), site, true);
+                self.dirty |= topic::VIEW;
+            }
+            Field::Site(s) => self.submit(Field::Key(s)),
             Field::Token => {
                 if smooth_core::feeds::is_github_key(&text) {
                     clear(self);
@@ -717,6 +764,15 @@ impl App {
             Field::Name | Field::Font | Field::Github | Field::Leetcode => self.set_field(None),
         }
     }
+    /// A key that was copied before its form was open may be in the stash.
+    fn forget_copies(&mut self, key: &str) {
+        let same = |k: &StashKind| matches!(k, StashKind::Text(t) if t.trim() == key);
+        let ids: Vec<u64> = self.st.stash.items.iter().filter(|i| same(&i.kind)).map(|i| i.id).collect();
+        for id in ids {
+            let gone = self.st.stash.remove(id);
+            self.forget_pictures(gone);
+        }
+    }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field else { return };
@@ -724,6 +780,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Site(s) => self.set(|c| s.set_site(&mut c.feeds, &t)),
             Field::Leetcode => {
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.leetcode = name)

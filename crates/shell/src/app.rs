@@ -15,6 +15,7 @@ use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, 
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
+use smooth_core::services::Service;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -69,6 +70,8 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    /// The services with a key.
+    Ties,
     /// What waits on GitHub.
     Hub,
     /// The price of the coin.
@@ -368,7 +371,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Hub, Tick::Coin, Tick::Leet, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Hub, Tick::Ties, Tick::Coin, Tick::Leet, Tick::Rates, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -697,6 +700,16 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Ties => {
+                for s in Service::ALL {
+                    // A new key that is just being tried comes first.
+                    if self.st.ties.get(&s) != Some(&Tie::Checking) {
+                        let c = &self.st.cfg;
+                        jobs::tie(&self.link, s, None, s.site(&c.feeds).to_string(), c.bar.shown(s.island()));
+                    }
+                }
+                self.after(Tick::Ties, 15 * 60_000);
+            }
             Tick::Hub => {
                 // A new key that is just being tried comes first.
                 if self.st.hub != Hub::Checking {
@@ -810,7 +823,8 @@ impl App {
             }
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
-                if self.st.cfg.feeds.clipboard {
+                // While a key is being entered, what is copied is most likely that key.
+                if self.st.cfg.feeds.clipboard && self.st.tying.is_none() {
                     let _ = self.to.clips.send(());
                 }
             }
@@ -1176,6 +1190,18 @@ impl App {
             Msg::Leet(l) => {
                 if let Some(l) = l {
                     st.leet = Some(l);
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Tie(s, now) => {
+                // Without an answer, or a reason to ask, the last numbers stay.
+                let had = matches!(st.ties.get(&s), Some(Tie::On(_)));
+                let nothing_new = had && matches!(now, Some(Tie::Kept | Tie::Failed(Trouble::Silence, true)));
+                if !nothing_new && st.ties.get(&s) != now.as_ref() {
+                    match now {
+                        Some(t) => st.ties.insert(s, t),
+                        None => st.ties.remove(&s),
+                    };
                     self.dirty |= topic::VIEW;
                 }
             }
@@ -1934,6 +1960,10 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.insert(Field::Widgets, TextBox::default());
                 self.st.drafts.remove(&Field::Token);
+                self.leave_form();
+                for s in Service::ALL {
+                    self.st.drafts.insert(Field::Site(s), TextBox::new(s.site(&self.st.cfg.feeds)));
+                }
                 if self.st.hub == Hub::Failed(Trouble::Silence, true) {
                     self.later(Tick::Hub, 0);
                 }
@@ -1987,6 +2017,12 @@ impl App {
         self.st.wifi_ask = None;
         self.st.drafts.remove(&Field::WifiPassword);
         self.st.drafts.remove(&Field::Token);
+        self.leave_form();
+    }
+    /// Close the form for a key, and forget what was typed there.
+    fn leave_form(&mut self) {
+        self.st.tying = None;
+        self.st.drafts.retain(|f, _| !matches!(f, Field::Key(_)));
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
@@ -2384,6 +2420,10 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+        }
+        let asks = |c: &Config| Service::ALL.map(|s| c.bar.shown(s.island()).then(|| s.site(&c.feeds).to_string()));
+        if asks(&was) != asks(&now) {
+            self.later(Tick::Ties, 0);
         }
         if now.bar.shown(Island::Inbox) && !was.bar.shown(Island::Inbox) {
             self.later(Tick::Hub, 0);

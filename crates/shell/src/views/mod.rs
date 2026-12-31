@@ -109,6 +109,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Recent) => SEARCH | ICONS,
         What::Island(I::Currency | I::Bin | I::Search | I::Capture | I::Coin | I::Leetcode | I::Inbox) => VIEW,
         What::Island(I::Claude | I::Chatgpt) => LIMITS | CLOCK,
+        What::Island(I::Deepseek | I::Stripe | I::Polar | I::Lemon | I::Gumroad | I::Youtube) => VIEW,
+        What::Island(I::Plausible | I::Datafast | I::Dub | I::Linear | I::Resend) => VIEW,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,

@@ -113,6 +113,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 Island::Notifications | Island::Whatsapp => Page::Alerts,
                 Island::Github | Island::Status | Island::Weather | Island::Agenda | Island::Leetcode => Page::Feeds,
                 Island::Claude | Island::Chatgpt | Island::Inbox => Page::Feeds,
+                Island::Deepseek | Island::Stripe | Island::Polar | Island::Lemon | Island::Gumroad | Island::Youtube => Page::Feeds,
+                Island::Plausible | Island::Datafast | Island::Dub | Island::Linear | Island::Resend => Page::Feeds,
                 _ => Page::Widgets,
             };
             let mut v = vec![];

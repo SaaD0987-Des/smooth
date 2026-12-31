@@ -33,10 +33,14 @@ pub fn post(url: &str, json: &str) -> Result<String> {
 }
 /// The same two for somebody with a key. It is sent to that address and not on to any other.
 pub fn get_as(key: &str, url: &str) -> Result<String> {
-    ask(url, None, Some(key), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+    with_head(&format!("Authorization: Bearer {key}"), url, None)
 }
 pub fn post_as(key: &str, url: &str, json: &str) -> Result<String> {
-    ask(url, Some(json), Some(key), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+    with_head(&format!("Authorization: Bearer {key}"), url, Some(json))
+}
+/// For services that want their key in another way: `head` is one or more whole lines of the head.
+pub fn with_head(head: &str, url: &str, json: Option<&str>) -> Result<String> {
+    ask(url, json, Some(head), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 /// The number the server has refused with, if it has answered at all.
 pub fn refused(e: &Error) -> Option<u32> {
@@ -55,7 +59,7 @@ fn status(code: u32) -> HRESULT {
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     ask(url, None, None, limit, so_far)
 }
-/// With `body` that is sent along, as JSON. With `key` it is asked in somebody's name.
+/// With `body` that is sent along, as JSON. `key` is the line of the head with somebody's key in it.
 fn ask(url: &str, body: Option<&str>, key: Option<&str>, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
@@ -87,7 +91,7 @@ fn ask(url: &str, body: Option<&str>, key: Option<&str>, limit: usize, mut so_fa
         if let Some(k) = key {
             // Wherever the server would send us on to, the key is not for them.
             WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))?;
-            head += &format!("Authorization: Bearer {k}\r\n");
+            head += &format!("{k}\r\n");
         }
         let head: Vec<u16> = head.encode_utf16().collect();
         let head = if head.is_empty() { None } else { Some(&head[..]) };
