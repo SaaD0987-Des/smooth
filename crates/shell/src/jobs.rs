@@ -34,7 +34,8 @@ pub enum Msg {
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
-    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    /// With what works the hardest and what takes the most memory, if that was asked for.
+    Stats(os::stats::Stats, Option<(Vec<os::stats::Process>, Vec<os::stats::Process>)>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -200,10 +201,11 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
 pub struct StatsAsk {
     pub disks: bool,
     pub disk_activity: bool,
-    pub top: Option<bool>,
+    /// Also the hungriest apps.
+    pub top: bool,
 }
 
-/// Measures the computer when asked: `Some(true)` also lists what takes the most memory, `Some(false)` processor.
+/// Measures the computer when asked.
 pub fn stats(link: &Link) -> Sender<StatsAsk> {
     let (tx, rx) = channel::<StatsAsk>();
     let link = link.clone();
@@ -214,12 +216,17 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
                 ask = next;
             }
             let now = s.sample(ask.disks, ask.disk_activity);
-            let list = match ask.top {
-                Some(m) => Some(s.top(6, m)),
-                None => {
-                    s.clear_top();
-                    None
-                }
+            let list = if ask.top {
+                // One look at the processes is enough for both.
+                let mut cpu = s.top(usize::MAX, false);
+                let mut memory = cpu.clone();
+                memory.sort_by_key(|p| std::cmp::Reverse(p.memory));
+                memory.truncate(6);
+                cpu.truncate(6);
+                Some((cpu, memory))
+            } else {
+                s.clear_top();
+                None
             };
             link.send(Msg::Stats(now, list));
         }

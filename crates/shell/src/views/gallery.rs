@@ -38,10 +38,10 @@ fn shelf_name(s: Shelf) -> &'static str {
 }
 fn shelf_of(i: Island) -> Shelf {
     match i {
-        Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Tray => Shelf::System,
         Island::Status | Island::ScreenTime | Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => Shelf::Time,
         Island::Apps | Island::Pill | Island::Wallpaper | Island::ShowDesktop => Shelf::Apps,
         Island::Ai | Island::Github => Shelf::Accounts,
+        _ => Shelf::System,
     }
 }
 /// The widgets on a shelf. Whoever searches gets those from all of them.
@@ -70,6 +70,8 @@ fn sample(st: &State) -> State {
         Plan { id: id.into(), name: name.into(), maker: name.into(), windows: vec![window], seen: 0, spare: 0 }
     };
     s.accounts = vec![plan("claude", "Claude", 42.0), plan("codex", "Codex", 68.0)];
+    s.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
+    s.screens = vec![smooth_platform::power::Screen { monitor: st.monitor, level: 0.7 }];
     s.weather = Some(Weather {
         temp: 18.0,
         feels: 17.0,
@@ -298,6 +300,8 @@ mod tests {
         assert!(bar::connected(&made, Island::Ai));
         assert_eq!(made.github.len(), 7);
         assert!(bar::connected(&made, Island::Weather));
+        assert!(!bar::connected(&st, Island::Battery) && bar::connected(&made, Island::Battery));
+        assert!(!bar::connected(&st, Island::Brightness) && bar::connected(&made, Island::Brightness));
         st.cfg.feeds.github = "ada".into();
         assert!(bar::connected(&st, Island::Github));
     }

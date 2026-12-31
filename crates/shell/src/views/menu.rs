@@ -110,6 +110,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let page = match island {
                 Island::Ai => Page::Ai,
                 Island::Pill => Page::Home,
+                Island::Notifications => Page::Alerts,
                 Island::Github | Island::Status | Island::Weather => Page::Feeds,
                 _ => Page::Widgets,
             };

@@ -60,8 +60,8 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
-        if name == "widgets-time" {
-            let (w, h, bgra) = looks(&gfx, &mut st, scale)?;
+        if name == "widgets-time" || name == "widgets-system" {
+            let (w, h, bgra) = looks(&gfx, &mut st, name == "widgets-system", scale)?;
             let out = args.get(1).map_or("out.png", |s| s.as_str());
             os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra })?;
             return Ok(());
@@ -495,16 +495,27 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     Ok((pw, ph, px))
 }
 
-/// Every look of the widgets for the time and the weather. The clock has a second row, with seconds and the date.
-fn looks(gfx: &Rc<Gfx>, st: &mut State, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+/// Every look of the widgets for the time and the weather, or of those for the system. The clock has a second row, with
+/// seconds and the date.
+fn looks(gfx: &Rc<Gfx>, st: &mut State, system: bool, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
-    let rows = [(Island::Clock, false), (Island::Clock, true), (Island::World, false), (Island::Date, false), (Island::Progress, false), (Island::Weather, false)];
+    let mut rows = vec![(Island::Clock, false), (Island::Clock, true), (Island::World, false), (Island::Date, false), (Island::Progress, false), (Island::Weather, false)];
+    if system {
+        let all = [Island::Battery, Island::TopCpu, Island::TopMemory, Island::Switches, Island::Brightness, Island::Theme, Island::Notifications, Island::Language, Island::Keyboard];
+        rows = all.map(|i| (i, false)).to_vec();
+    }
     let (mut all, mut wide, mut y) = (vec![], 0.0f32, 30.0f32);
     for (i, more) in rows {
         let (mut x, mut high) = (30.0f32, 0.0f32);
-        for look in views::options::choices(st, i, Part::Look) {
-            let Act::Set(set) = look.act else { continue };
-            set(&mut st.cfg);
+        let mut acts: Vec<Act> = views::options::choices(st, i, Part::Look).into_iter().map(|c| c.act).collect();
+        if acts.is_empty() {
+            // It has only one look.
+            acts.push(Act::None);
+        }
+        for look in acts {
+            if let Act::Set(set) = look {
+                set(&mut st.cfg);
+            }
             (st.cfg.widgets.clock_seconds, st.cfg.widgets.clock_date) = (more, more);
             let (w, h) = views::bar::size(st, &gfx.shared, ctx, i);
             all.push((st.cfg.clone(), i, rect(x, y, w, h)));
@@ -667,6 +678,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         .map(|p| os::stats::Process { exe: format!(r"C:\Windows\{}.exe", p.0), cpu: p.1, memory: p.2 << 20 })
         .collect();
     let utc = os::util::now();
+    st.top_memory = st.top.clone();
+    st.keyboard = "en-US".into();
     let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note {
         id,
         app: app.into(),

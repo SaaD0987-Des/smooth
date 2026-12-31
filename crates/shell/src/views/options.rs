@@ -51,7 +51,8 @@ fn radio<T: Copy + PartialEq + 'static>(now: T, all: &[(&'static str, T)], set: 
 pub fn direct(st: &State, i: Island) -> Option<(&'static str, Act)> {
     let user = &st.cfg.feeds.github;
     let (label, to) = match i {
-        Island::Memory | Island::Cpu => (tr("Task Manager"), "taskmgr.exe".to_string()),
+        Island::Memory | Island::Cpu | Island::TopCpu | Island::TopMemory => (tr("Task Manager"), "taskmgr.exe".to_string()),
+        Island::Battery => (tr("Power settings"), "ms-settings:powersleep".to_string()),
         Island::Disk => (tr("Storage"), "ms-settings:storagesense".to_string()),
         Island::Network => (tr("Network settings"), "ms-settings:network-status".to_string()),
         Island::Wallpaper => (tr("Personalisation"), "ms-settings:personalization-background".to_string()),
@@ -110,6 +111,30 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
             ];
             radio(w.weather, &all, |c, v| c.widgets.weather = v)
         }
+        (Part::Look, Island::Battery) => {
+            let all = [(tr("Battery"), BatteryLook::Fill), (tr("Ring"), BatteryLook::Ring), (tr("Cells"), BatteryLook::Cells), (tr("Dots"), BatteryLook::Dots), (tr("Gauge"), BatteryLook::Gauge)];
+            radio(w.battery, &all, |c, v| c.widgets.battery = v)
+        }
+        (Part::Look, Island::TopCpu) => {
+            let all = [(tr("Numbers"), TopLook::Numbers), (tr("Only icons"), TopLook::Icons)];
+            radio(w.top_cpu, &all, |c, v| c.widgets.top_cpu = v)
+        }
+        (Part::Look, Island::TopMemory) => {
+            let all = [(tr("Numbers"), TopLook::Numbers), (tr("Only icons"), TopLook::Icons)];
+            radio(w.top_memory, &all, |c, v| c.widgets.top_memory = v)
+        }
+        (Part::Look, Island::Theme) => {
+            let all = [(tr("Everything"), ThemeLook::Full), (tr("Only the icon"), ThemeLook::Icon)];
+            radio(w.theme, &all, |c, v| c.widgets.theme = v)
+        }
+        (Part::Look, Island::Notifications) => {
+            let all = [(tr("Both"), BellLook::Both), (tr("Only the bell"), BellLook::Bell), (tr("Only Do not disturb"), BellLook::Quiet)];
+            radio(w.bell, &all, |c, v| c.widgets.bell = v)
+        }
+        (Part::Look, Island::Language) => {
+            let all = [(tr("Short"), LanguageLook::Short), (tr("Whole"), LanguageLook::Whole)];
+            radio(w.language, &all, |c, v| c.widgets.language = v)
+        }
         (Part::Look, Island::Ai) => {
             let all = [(tr("Only rings"), Detail::Rings), (tr("Numbers"), Detail::Numbers), (tr("Names too"), Detail::Names)];
             radio(st.cfg.ai.detail, &all, |c, v| c.ai.detail = v)
@@ -155,6 +180,15 @@ pub fn choices(st: &State, i: Island, p: Part) -> Vec<Choice> {
         (Part::Show, Island::Progress) => {
             let all = [(tr("Day"), Period::Day), (tr("Month"), Period::Month), (tr("Year"), Period::Year)];
             radio(w.period, &all, |c, v| c.widgets.period = v)
+        }
+        (Part::Show, Island::Battery) => {
+            let all = [(tr("Percent"), BatteryWords::Percent), (tr("Time left"), BatteryWords::Time), (tr("Nothing"), BatteryWords::Nothing)];
+            radio(w.battery_words, &all, |c, v| c.widgets.battery_words = v)
+        }
+        (Part::Show, Island::Switches) => {
+            // The last one cannot be taken away.
+            let line = |s: Switch| Choice { off: w.switches == [s], ..pick(super::system::switch_name(s), w.switches.contains(&s), move |c| c.widgets.toggle_switch(s)) };
+            Switch::ALL.iter().copied().map(line).collect()
         }
         (Part::Show, Island::Disk) => {
             let all = [(tr("Free space"), DiskShows::Free), (tr("Activity"), DiskShows::Activity)];

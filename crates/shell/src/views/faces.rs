@@ -64,7 +64,7 @@ fn short(d: Date) -> String {
 }
 
 /// How high something is drawn that would like to be this high: a low bar has less room.
-fn fit(f: &Flow, want: f32) -> f32 {
+pub(super) fn fit(f: &Flow, want: f32) -> f32 {
     (want * f.k).min(f.h - 6.0)
 }
 

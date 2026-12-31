@@ -1,5 +1,5 @@
 //! The bar: the islands and the pill at rest.
-use super::faces;
+use super::{faces, system};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -86,8 +86,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop => Some(s.label.clone()),
-            _ if st.cfg.widgets.only_ring(i) || faces::wordless(st, i) => Some(s.detail.clone()),
+            Island::ShowDesktop | Island::Keyboard => Some(s.label.clone()),
+            _ if st.cfg.widgets.only_ring(i) || faces::wordless(st, i) || system::wordless(st, i) => Some(s.detail.clone()),
             _ => None,
         };
     } else {
@@ -126,6 +126,8 @@ pub fn connected(st: &State, i: Island) -> bool {
         Island::Ai => on_bar(st).next().is_some(),
         Island::Github => !st.cfg.feeds.github.is_empty(),
         Island::Weather => st.weather.is_some(),
+        Island::Battery => st.battery.is_some(),
+        Island::Brightness => !st.screens.is_empty(),
         _ => true,
     }
 }
@@ -148,6 +150,7 @@ fn detail(st: &State, i: Island) -> String {
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Clock | Island::World | Island::Date | Island::Progress | Island::Weather => faces::detail(st, i),
+        Island::Battery | Island::TopCpu | Island::TopMemory | Island::Theme | Island::Language => system::detail(st, i),
         _ => String::new(),
     }
 }
@@ -198,7 +201,14 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         // Nothing to show yet: there the town is chosen.
         Island::Weather => go("Weather", Act::Open(What::Settings(Page::Feeds))),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Battery => go("Battery", Act::Toggle(What::Quick(Quick::Power))),
+        Island::TopCpu => go("Top CPU", Act::Toggle(What::Widget(Island::Cpu))),
+        Island::TopMemory => go("Top memory", Act::Toggle(What::Widget(Island::Memory))),
+        Island::Theme => go("Dark or light", Act::WindowsTheme(!st.look.dark)),
+        Island::Language => go("Keyboard language", Act::NextKeyboard),
+        Island::Keyboard => go("On-screen keyboard", Act::Url("osk.exe".into())),
+        // These are made of buttons.
+        Island::Status | Island::Apps | Island::Tray | Island::Switches | Island::Brightness | Island::Notifications => None,
     }
 }
 
@@ -565,7 +575,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             return;
         }
-        _ => {}
+        _ => system::paint(f, st, ctx, i),
     }
     f.gap(14.0);
 }

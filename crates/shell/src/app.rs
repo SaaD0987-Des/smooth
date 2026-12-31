@@ -499,7 +499,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TopCpu | Island::TopMemory);
         // The gallery shows all of them, on the bar or not.
         let gallery = self.panel() == Some(&What::Settings(Page::Widgets));
         let stats = gallery || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.cfg.bar.shown(*i));
@@ -582,11 +582,7 @@ impl App {
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar || gallery,
                     disk_activity: widget == Some(Island::Disk) || (disk_bar || gallery) && self.st.cfg.bar.disk == DiskShows::Activity,
-                    top: match widget {
-                        Some(Island::Memory) => Some(true),
-                        Some(Island::Cpu) => Some(false),
-                        _ => None,
-                    },
+                    top: gallery || matches!(widget, Some(Island::Memory | Island::Cpu)) || bar && self.top_on_bar(),
                 };
                 let _ = self.to.stats.send(ask);
             }
@@ -608,6 +604,7 @@ impl App {
             Tick::Land => self.land(),
             Tick::Level => self.level(),
             Tick::Windows => {
+                self.typing();
                 self.windows();
                 self.look_around();
             }
@@ -621,6 +618,7 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                self.typing();
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
@@ -1032,7 +1030,7 @@ impl App {
                 }
                 st.stats = s;
                 if let Some(t) = top {
-                    st.top = t;
+                    (st.top, st.top_memory) = t;
                 }
                 self.dirty |= topic::STATS;
             }
@@ -1630,6 +1628,18 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
     }
 
+    /// Whether a widget on the bar shows the hungriest apps.
+    fn top_on_bar(&self) -> bool {
+        self.st.cfg.bar.shown(Island::TopCpu) || self.st.cfg.bar.shown(Island::TopMemory)
+    }
+    /// See which language the keyboard has now.
+    fn typing(&mut self) {
+        let now = util::keyboard_language();
+        if !now.is_empty() && now != self.st.keyboard {
+            self.st.keyboard = now;
+            self.dirty |= topic::KEYS;
+        }
+    }
     fn power(&mut self) -> bool {
         let before = self.st.battery;
         let b = power::battery();
@@ -1803,7 +1813,10 @@ impl App {
                 self.screen_time();
             }
             What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
-                self.st.top.clear();
+                if !self.top_on_bar() {
+                    self.st.top.clear();
+                    self.st.top_memory.clear();
+                }
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {

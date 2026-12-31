@@ -214,6 +214,12 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
+    /// The notifications in the home panel.
+    Notes,
+    /// Make Windows dark, or light.
+    WindowsTheme(bool),
+    /// Go on to the next language of the keyboard.
+    NextKeyboard,
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -434,7 +440,9 @@ pub struct State {
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
+    /// What works the hardest, and what takes the most memory.
     pub top: Vec<os::stats::Process>,
+    pub top_memory: Vec<os::stats::Process>,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -482,6 +490,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// The language of the keyboard where the user is writing, such as `en-US`.
+    pub keyboard: String,
     /// The widget row being dragged in the settings, so it can be lit up.
     pub widget_drag: Option<Island>,
     pub shelf: Shelf,
@@ -527,6 +537,7 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
+            top_memory: vec![],
             notes: vec![],
             notes_denied: false,
             toast: None,
@@ -565,6 +576,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            keyboard: String::new(),
             widget_drag: None,
             shelf: Shelf::All,
         }

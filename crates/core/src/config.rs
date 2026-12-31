@@ -96,6 +96,31 @@ choice!(
     /// The cities the world clocks know.
     City { London, NewYork, LosAngeles, Chicago, SaoPaulo, Paris, Berlin, Istanbul, Dubai, Karachi, Delhi, Singapore, Tokyo, Sydney }
 );
+choice!(
+    /// How the charge of the battery is drawn.
+    BatteryLook { Fill, Ring, Cells, Dots, Gauge }
+);
+choice!(
+    /// What is written beside it.
+    BatteryWords { Percent, Time, Nothing }
+);
+choice!(
+    /// Whether the hungriest apps have their numbers beside them.
+    TopLook { Numbers, Icons }
+);
+choice!(
+    /// What the quick switches can switch.
+    Switch { Wifi, Bluetooth, Sound, Quiet }
+);
+choice!(ThemeLook { Full, Icon });
+choice!(
+    /// The bell of the notifications, the switch for quiet, or both.
+    BellLook { Both, Bell, Quiet }
+);
+choice!(
+    /// The language of the keyboard as `EN` or as `en-US`.
+    LanguageLook { Short, Whole }
+);
 
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
@@ -210,6 +235,15 @@ pub enum Island {
     Date,
     Progress,
     Weather,
+    Battery,
+    TopCpu,
+    TopMemory,
+    Switches,
+    Brightness,
+    Theme,
+    Notifications,
+    Language,
+    Keyboard,
     Tray,
     ShowDesktop,
 }
@@ -232,6 +266,15 @@ impl Island {
         Island::Date,
         Island::Progress,
         Island::Weather,
+        Island::Battery,
+        Island::TopCpu,
+        Island::TopMemory,
+        Island::Switches,
+        Island::Brightness,
+        Island::Theme,
+        Island::Notifications,
+        Island::Language,
+        Island::Keyboard,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -408,7 +451,7 @@ impl Bar {
     pub const ICON_SPACING_DEFAULT: f32 = 8.0;
 
     /// The order a new bar starts with, and the one a reset of the order goes back to.
-    pub const DEFAULT_ORDER: [Island; 18] = [
+    pub const DEFAULT_ORDER: [Island; 27] = [
         Island::Apps,
         Island::Pill,
         Island::Disk,
@@ -425,6 +468,15 @@ impl Bar {
         Island::Date,
         Island::Progress,
         Island::Weather,
+        Island::Battery,
+        Island::TopCpu,
+        Island::TopMemory,
+        Island::Switches,
+        Island::Brightness,
+        Island::Theme,
+        Island::Notifications,
+        Island::Language,
+        Island::Keyboard,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -527,6 +579,15 @@ pub struct Widgets {
     pub progress: ProgressLook,
     pub period: Period,
     pub weather: WeatherLook,
+    pub battery: BatteryLook,
+    pub battery_words: BatteryWords,
+    pub top_cpu: TopLook,
+    pub top_memory: TopLook,
+    /// At least one, in the order of `Switch`.
+    pub switches: Vec<Switch>,
+    pub theme: ThemeLook,
+    pub bell: BellLook,
+    pub language: LanguageLook,
 }
 
 impl Default for Widgets {
@@ -550,6 +611,14 @@ impl Default for Widgets {
             progress: ProgressLook::Line,
             period: Period::Day,
             weather: WeatherLook::Now,
+            battery: BatteryLook::Fill,
+            battery_words: BatteryWords::Percent,
+            top_cpu: TopLook::Numbers,
+            top_memory: TopLook::Numbers,
+            switches: vec![Switch::Wifi, Switch::Bluetooth],
+            theme: ThemeLook::Full,
+            bell: BellLook::Both,
+            language: LanguageLook::Short,
         }
     }
 }
@@ -581,6 +650,14 @@ impl Widgets {
         self.direct.retain(|x| *x != i);
         if on {
             self.direct.push(i);
+        }
+    }
+    /// Add a switch or take it away; the last one stays.
+    pub fn toggle_switch(&mut self, s: Switch) {
+        if !self.switches.contains(&s) {
+            self.switches.push(s);
+        } else if self.switches.len() > 1 {
+            self.switches.retain(|x| *x != s);
         }
     }
     /// Add a city or take it away. One more than there is room for takes the place of the oldest, and the last one stays.
@@ -724,7 +801,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: Self::DEFAULT_ORDER.to_vec(),
-            disabled: vec![Network, Github, ScreenTime, Wallpaper, Clock, World, Date, Progress, Weather, Tray, ShowDesktop],
+            disabled: Self::DEFAULT_ORDER.into_iter().filter(|i| !matches!(i, Apps | Pill | Disk | Memory | Cpu | Status | Ai)).collect(),
             order_version: Some(1),
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -929,6 +1006,11 @@ impl Config {
         w.cities.truncate(Widgets::CITIES);
         if w.cities.is_empty() {
             w.cities = Widgets::default().cities;
+        }
+        let wanted = std::mem::take(&mut w.switches);
+        w.switches = Switch::ALL.iter().copied().filter(|s| wanted.contains(s)).collect();
+        if w.switches.is_empty() {
+            w.switches = Widgets::default().switches;
         }
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         self.bar.corner_radius = if self.bar.corner_radius.is_finite() { self.bar.corner_radius.clamp(Bar::CORNER_RADIUS_MIN, Bar::CORNER_RADIUS_MAX).round() } else { Bar::CORNER_RADIUS_DEFAULT };
@@ -1289,6 +1371,25 @@ mod tests {
         assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
         assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn system_widgets_come_switched_off() {
+        let new = [Island::Battery, Island::TopCpu, Island::TopMemory, Island::Switches, Island::Brightness, Island::Theme, Island::Notifications, Island::Language, Island::Keyboard];
+        let c = Config::parse("[bar]\norder_version = 1\norder = [\"apps\", \"weather\", \"show-desktop\"]\ndisabled = []\n");
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+        assert!(new.iter().all(|i| c.bar.order.contains(i) && !c.bar.shown(*i)));
+        assert!(new.iter().all(|i| !Config::default().bar.shown(*i)));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn one_switch_always_stays() {
+        let mut w = Widgets::default();
+        w.toggle_switch(Switch::Wifi);
+        w.toggle_switch(Switch::Bluetooth);
+        assert_eq!(w.switches, [Switch::Bluetooth]);
+        let c = Config::parse("[widgets]\nswitches = [\"quiet\", \"wifi\", \"quiet\"]\n");
+        assert_eq!(c.widgets.switches, [Switch::Wifi, Switch::Quiet]);
+        assert_eq!(Config::parse("[widgets]\nswitches = []\n").widgets, Widgets::default());
     }
     #[test]
     fn there_are_one_to_three_cities() {

@@ -59,7 +59,11 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    use smooth_core::config::Island;
+                    // What does not grow out of an island opens above the one that was clicked.
+                    let above = matches!(at.slot, Slot::Bar(i) if i != Island::Status) && grows_from(&self.st, &w).is_none();
+                    let floats = self.st.cfg.bar.floating_panels && panel_owner(&w).is_some();
+                    let from = (above || floats || matches!(w, What::Widget(Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -132,6 +136,21 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
+            Act::Notes => {
+                // From another page of the open panel it is only a turn of the page.
+                let turns = self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes;
+                self.set_field(None);
+                self.st.tab = Tab::Notes;
+                self.dirty |= topic::VIEW;
+                if !turns {
+                    self.act(Act::Toggle(What::Home), at);
+                }
+            }
+            Act::WindowsTheme(dark) => util::thread("theme", move || util::set_dark(dark)),
+            Act::NextKeyboard => {
+                util::next_keyboard();
+                self.after(Tick::Windows, 150);
+            }
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);

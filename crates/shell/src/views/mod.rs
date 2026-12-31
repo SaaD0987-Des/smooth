@@ -10,6 +10,7 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+pub mod system;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -47,6 +48,7 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    pub const KEYS: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -88,6 +90,13 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Clock | I::World | I::Progress) => CLOCK,
         What::Island(I::Date) => CLOCK | WEATHER,
         What::Island(I::Weather) => WEATHER,
+        What::Island(I::Battery) => POWER,
+        What::Island(I::TopCpu | I::TopMemory) => STATS | ICONS,
+        What::Island(I::Switches) => NET | SOUND,
+        What::Island(I::Brightness) => SOUND,
+        What::Island(I::Theme | I::Keyboard) => VIEW,
+        What::Island(I::Notifications) => NOTES,
+        What::Island(I::Language) => KEYS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
@@ -109,7 +118,7 @@ pub fn topics(w: &What) -> u32 {
         What::Undo(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(Page::Widgets) => {
-            VIEW | EDIT | ICONS | UPDATE | STATS | CLOCK | MEDIA | TIMER | PILL | NOTES | AGENDA | NET | SOUND | POWER | PRIVACY | WEATHER | LIMITS | GITHUB | SCREEN | WALL | APPS | TRAY
+            VIEW | EDIT | ICONS | UPDATE | STATS | CLOCK | MEDIA | TIMER | PILL | NOTES | AGENDA | NET | SOUND | POWER | PRIVACY | WEATHER | LIMITS | GITHUB | SCREEN | WALL | APPS | TRAY | KEYS
         }
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }

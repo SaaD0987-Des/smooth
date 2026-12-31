@@ -191,6 +191,42 @@ pub fn typed_languages() -> Vec<String> {
     let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
     all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
+/// The language of the keyboard where the user is writing, such as `en-US`.
+pub fn keyboard_language() -> String {
+    unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        language_name(GetKeyboardLayout(thread).0 as usize as u16)
+    }
+}
+/// The one after this in a round of so many, if there is another.
+fn next_of(at: Option<usize>, n: usize) -> Option<usize> {
+    (n > 1).then(|| at.map_or(0, |i| (i + 1) % n))
+}
+/// Asks the window the user is writing in to go on to the next keyboard.
+pub fn next_keyboard() {
+    let mut all = [HKL::default(); 32];
+    unsafe {
+        let n = GetKeyboardLayoutList(Some(&mut all)).max(0) as usize;
+        let to = GetForegroundWindow();
+        let now = GetKeyboardLayout(GetWindowThreadProcessId(to, None));
+        if let Some(next) = next_of(all[..n].iter().position(|k| *k == now), n) {
+            let _ = PostMessageW(Some(to), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(all[next].0 as isize));
+        }
+    }
+}
+/// Makes Windows and its apps dark or light, as its own settings do.
+pub fn set_dark(dark: bool) {
+    const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let light = u32::from(!dark);
+    for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+        let _ = reg_set_u32(HKEY_CURRENT_USER, P, name, light);
+    }
+    // So that everything that is open follows at once.
+    let what = w!("ImmersiveColorSet");
+    unsafe {
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
+    }
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {
@@ -429,6 +465,11 @@ mod tests {
             assert!(super::zone_time(winter, c.zone()).is_some(), "{c:?}");
         }
         assert!(super::zone_time(winter, "No such zone").is_none());
+    }
+    #[test]
+    fn goes_round_the_keyboards() {
+        assert_eq!([super::next_of(Some(0), 3), super::next_of(Some(2), 3), super::next_of(None, 2)], [Some(1), Some(0), Some(0)]);
+        assert_eq!([super::next_of(Some(0), 1), super::next_of(None, 0)], [None, None]);
     }
     #[test]
     fn sums() {
